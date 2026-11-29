@@ -18,7 +18,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from app import elab, oligo
-from app.db import connect
+from app.db import connect, fold
 from app.people import Person
 
 KINDS = {'glycerol': 'G', 'primer': 'O', 'chemical': 'C', 'antibody': 'A', 'material': 'M'}
@@ -358,31 +358,32 @@ def detail(person: Person, kind: str, ident: str) -> dict:
 
 def list_records(person: Person, kind: str, q: str = '', plasmid: str = '', limit: int = 1000) -> List[dict]:
     q = (q or '').strip()
-    like = f'%{q}%'
+    # Folded both sides, so a minus sign, a degree sign or a space is not what tells two apart (db.fold).
+    like = f'%{fold(q)}%'
     with connect() as conn:
         if kind == 'chemical':
             sql = ("SELECT c.*, EXISTS (SELECT 1 FROM attachments a WHERE a.record_kind = 'chemical' AND "
                    'a.record_id = c.id AND a.caption = ? AND a.deleted_at IS NULL) AS has_sds FROM chemicals c '
-                   'WHERE c.deleted_at IS NULL AND (c.code LIKE ? OR c.name LIKE ? OR c.cas LIKE ? OR c.room LIKE ? '
-                   'OR c.size LIKE ? OR c.notes LIKE ?)')
+                   'WHERE c.deleted_at IS NULL AND (norm(c.code) LIKE ? OR norm(c.name) LIKE ? OR norm(c.cas) LIKE ? OR norm(c.room) LIKE ? '
+                   'OR norm(c.size) LIKE ? OR norm(c.notes) LIKE ?)')
             args = [SDS] + [like] * 6
             rows = conn.execute(sql + ' ORDER BY c.name COLLATE NOCASE, c.rowid', args).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'material':
-            sql = ('SELECT * FROM material WHERE deleted_at IS NULL AND (code LIKE ? OR name LIKE ? OR tissue LIKE ? '
-                   'OR species LIKE ? OR from_plant LIKE ? OR description LIKE ? OR experiment LIKE ? OR collected_by LIKE ? '
-                   'OR location LIKE ? OR elab_layer_path LIKE ? OR notes LIKE ?) ORDER BY created_at DESC, rowid DESC')
+            sql = ('SELECT * FROM material WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(name) LIKE ? OR norm(tissue) LIKE ? '
+                   'OR norm(species) LIKE ? OR norm(from_plant) LIKE ? OR norm(description) LIKE ? OR norm(experiment) LIKE ? OR norm(collected_by) LIKE ? '
+                   'OR norm(location) LIKE ? OR norm(elab_layer_path) LIKE ? OR norm(notes) LIKE ?) ORDER BY created_at DESC, rowid DESC')
             rows = conn.execute(sql, [like] * 11).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'antibody':
-            sql = ('SELECT * FROM antibodies WHERE deleted_at IS NULL AND (code LIKE ? OR short_code LIKE ? '
-                   'OR description LIKE ? OR type LIKE ? OR producer LIKE ? OR host LIKE ? OR product_number LIKE ? '
-                   "OR notes LIKE ?) ORDER BY short_code = '', short_code COLLATE NOCASE, description COLLATE NOCASE, rowid")
+            sql = ('SELECT * FROM antibodies WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(short_code) LIKE ? '
+                   'OR norm(description) LIKE ? OR norm(type) LIKE ? OR norm(producer) LIKE ? OR norm(host) LIKE ? OR norm(product_number) LIKE ? '
+                   "OR norm(notes) LIKE ?) ORDER BY short_code = '', short_code COLLATE NOCASE, description COLLATE NOCASE, rowid")
             rows = conn.execute(sql, [like] * 8).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'glycerol':
-            sql = ('SELECT * FROM glycerol WHERE deleted_at IS NULL AND (code LIKE ? OR plasmid_name LIKE ? OR clone LIKE ? '
-                   'OR host LIKE ? OR selection LIKE ? OR location LIKE ? OR notes LIKE ?)')
+            sql = ('SELECT * FROM glycerol WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(plasmid_name) LIKE ? OR norm(clone) LIKE ? '
+                   'OR norm(host) LIKE ? OR norm(selection) LIKE ? OR norm(location) LIKE ? OR norm(notes) LIKE ?)')
             args: List[Any] = [like] * 7
             if plasmid:
                 sql += ' AND plasmid_id = ?'
@@ -391,8 +392,8 @@ def list_records(person: Person, kind: str, q: str = '', plasmid: str = '', limi
             # Letters of DNA alone, four or more: also a piece of a primer's sequence.
             seq = re.sub(r'\s', '', q.upper())
             by_sequence = len(seq) >= 4 and not set(seq) - oligo.IUPAC
-            sql = ('SELECT * FROM primers WHERE deleted_at IS NULL AND (code LIKE ? OR name LIKE ? OR target LIKE ? '
-                   'OR purpose LIKE ? OR location LIKE ? OR notes LIKE ? OR mod5 LIKE ? OR mod3 LIKE ? OR modifications LIKE ?'
+            sql = ('SELECT * FROM primers WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(name) LIKE ? OR norm(target) LIKE ? '
+                   'OR norm(purpose) LIKE ? OR norm(location) LIKE ? OR norm(notes) LIKE ? OR norm(mod5) LIKE ? OR norm(mod3) LIKE ? OR norm(modifications) LIKE ?'
                    + (' OR sequence LIKE ?' if by_sequence else '') + ')')
             args = [like] * 9 + ([f'%{seq}%'] if by_sequence else [])
         rows = conn.execute(sql + ' ORDER BY created_at DESC, rowid DESC', args).fetchall()

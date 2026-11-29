@@ -25,6 +25,8 @@ GL-C-0003 a chemical, GL-A-0005 an antibody, GL-M-0001 plant material.
 """
 
 import os
+import unicodedata
+import re
 import sqlite3
 from typing import Optional
 
@@ -353,11 +355,33 @@ def path() -> str:
     return _path or os.environ.get('STOCKS_DATABASE_PATH', '/stocks/stocks.db')
 
 
+_DASHES = dict.fromkeys(map(ord, '\u2212\u2010\u2011\u2012\u2013\u2014\u2015\ufe63\uff0d'), '-')
+
+
+def fold(text) -> str:
+    """
+    Text as a search compares it: one kind of minus, no degree sign, no accents, no spaces, any case.
+
+    A place is often written "\u221280 \u00b0C freezer 1", with a minus sign and a degree sign that a keyboard
+    does not readily give; typed as "-80 \u00b0C freezer 1", "-80 C freezer 1" or "-80C freezer 1" it is
+    the same freezer. Compared as typed, none of those found what was kept in it -- here, nor on the
+    Lab Map's "Stocks kept here", which asks this search by the place's name.
+    """
+    if text is None:
+        return ''
+    s = unicodedata.normalize('NFKD', str(text)).translate(_DASHES)
+    s = ''.join(ch for ch in s if not unicodedata.combining(ch))
+    s = s.replace('\u00b0', '').replace('\u00ba', '')
+    return re.sub(r'\s+', '', s).casefold()
+
+
 class _Connection:
     def __enter__(self) -> sqlite3.Connection:
         conn = sqlite3.connect(path(), timeout=10)
         conn.row_factory = sqlite3.Row
         conn.execute('PRAGMA busy_timeout = 10000')
+        # norm(column): the column as fold() has it, for searching (see fold).
+        conn.create_function('norm', 1, fold, deterministic=True)
         self.conn = conn
         return conn
 

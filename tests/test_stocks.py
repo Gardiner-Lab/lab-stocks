@@ -508,3 +508,35 @@ def test_an_empty_list_says_when_the_other_labs_stocks_are_only_hidden():
     assert 'hiddenHint || el(' in body
     # And the list is told how many it left out.
     assert 'count: all.length - shown.length' in js
+
+
+def test_a_place_is_found_however_its_minus_and_degree_sign_are_typed(as_user):
+    """
+    "−80 °C freezer 1" is written with a minus sign and a degree sign a keyboard does not readily give.
+    Typed as "-80 °C freezer 1" -- with an ordinary hyphen -- it found nothing, here or on the Lab Map's
+    "Stocks kept here", which asks this search by the place's name. Nor did "-80 C" or "-80C".
+    """
+    ana = as_user('ana')
+    kept = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pCold', 'location': '\u221280 \u00b0C freezer 1 / box 3'}), 201)['record']
+    hyphened = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pWarm', 'location': '-20 freezer, 4 °C side'}), 201)['record']
+
+    def codes(q):
+        return [r['code'] for r in _ok(ana.get('/api/search', query_string={'q': q}))['results']]
+
+    for typed in ('\u221280 \u00b0C freezer 1', '-80 \u00b0C freezer 1', '-80 C freezer 1', '-80C freezer 1', '-80 c FREEZER 1'):
+        assert kept['code'] in codes(typed), typed
+    # And the other way round: written with a hyphen, found with a minus sign; with no degree sign written, found with one.
+    assert hyphened['code'] in codes('\u221220 freezer')
+    assert hyphened['code'] in codes('4C side')
+    # Still a search, not a match-everything: another freezer is not this one.
+    assert kept['code'] not in codes('-20 freezer')
+    # Listing one kind is the same search.
+    listed = _ok(ana.get('/api/glycerol', query_string={'q': '-80C freezer'}))['glycerol']
+    assert [r['code'] for r in listed] == [kept['code']]
+
+
+def test_a_primers_sequence_is_still_searched_as_dna():
+    """Folding is for words; a primer's sequence is DNA letters and is matched as written."""
+    from pathlib import Path
+    src = Path('app/records.py').read_text(encoding='utf-8')
+    assert ' OR sequence LIKE ?' in src and 'norm(sequence)' not in src

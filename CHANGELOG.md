@@ -5,6 +5,18 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.2] - 2026-11-29
+
+### Fixed
+- **A search finds a stock however its place's minus and degree signs are typed.** A freezer is often
+  written "−80 °C freezer 1", with a minus sign and a degree sign a keyboard does not readily give;
+  searched as "-80 °C freezer 1", "-80 C" or "-80C" it found nothing that was kept there - here, nor
+  on the Lab Map's "Stocks kept here", which asks this search by the place's name. Searching now treats
+  every minus sign alike and ignores degree signs, spaces, accents and capitals. A primer's sequence is
+  still matched letter for letter.
+- A stock whose place is no longer on a map you can see says it may have been removed, as well as
+  being on another lab's map; the map says which, when its link is followed.
+
 ## [0.26.1] - 2026-11-29
 
 ### Fixed

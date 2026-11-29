@@ -791,7 +791,9 @@ const App = {
       const choice = el('select', { 'aria-label': 'Place on the Lab Map' },
         el('option', { value: '' }, '— not on the map —'),
         rec?.place_id && !this.placeById.has(rec.place_id)
-          ? el('option', { value: rec.place_id, selected: true }, '(a place on a map you cannot see)') : null,
+          // Not in the map's list for this person: on another lab's map, or taken off the map. Stocks
+          // cannot tell which, so it says both; the map says which when its link is followed.
+          ? el('option', { value: rec.place_id, selected: true }, '(not on a map you can see: removed, or another lab\'s)') : null,
         [...groups].map(([key, list]) => el('optgroup', { label: key },
           list.map((p) => el('option', { value: p.id, selected: rec?.place_id === p.id }, p.name)))));
       return { node: el('div', { class: 'place-field' }, choice,

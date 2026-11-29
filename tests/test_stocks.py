@@ -444,3 +444,67 @@ def test_a_lab_admin_keeps_the_labs_disposal_routes(as_user, world):
     assert _ok(ana.get(f"/api/chemicals/{made['code']}"))['record']['disposal'] == kept['routes'][0]
     assert lead.put('/api/disposal', json={'routes': 'not a list'}).status_code == 400
     assert lead.put('/api/disposal', json={'routes': ['x' * 301]}).status_code == 400
+
+
+def _stocks_js():
+    from pathlib import Path
+    return Path('app/static/js/stocks.js').read_text(encoding='utf-8')
+
+
+def test_a_near_miss_in_the_tick_column_ticks_instead_of_opening_the_record():
+    """Only the 13px box ticked; anywhere else in its cell opened the record."""
+    js = _stocks_js()
+    start = js.index("document.addEventListener('click', (e) => {")
+    handler = js[start:js.index('}, true);', start)]
+    assert "closest?.('td.pick')" in handler, 'clicks in a tick cell must be caught'
+    assert 'e.stopPropagation()' in handler and 'box.click()' in handler
+    assert '}, true);' in js[start:start + 1200], 'capture phase, before the row opens the record'
+    assert "e.target.matches('input')" in handler, 'a click on the box itself is left alone'
+
+
+def test_a_search_that_finds_nothing_does_not_say_there_are_no_stocks():
+    """It said "Nothing here yet. New here?" for a search that simply matched nothing."""
+    js = _stocks_js()
+    start = js.index('listTable(kind, rows, q')
+    body = js[start:start + 2200]
+    assert 'if (!rows.length && q) {' in body, 'an empty search result must be told apart from an empty list'
+    branch = body[body.index('if (!rows.length && q) {'):]
+    branch = branch[:branch.index('if (!rows.length) {')]
+    assert '“${q}”' in branch and 'Clear the search' in branch
+    assert "'Nothing here yet.'" not in branch
+    assert "'plant material matches'" in branch, 'plant material is not a plural'
+
+
+def test_the_labels_button_says_what_turns_it_on():
+    assert "'Tick rows in the first column to print labels for them'" in _stocks_js()
+
+
+def test_each_rows_tick_box_names_its_row():
+    assert "'aria-label': `Choose ${code} for labels`" in _stocks_js()
+
+
+def test_the_order_buttons_say_they_are_actions():
+    """Beside the order's own state, "✓ Ordered" with no tooltip could be read as the state."""
+    js = _stocks_js()
+    actions = js[js.index('  orderActions(o) {'):]
+    actions = actions[:actions.index('\n  },\n')]
+    assert "title: 'Mark it ordered, once you have placed the order'" in actions
+    assert "title: 'Mark it received, once it has arrived'" in actions
+
+
+
+def test_an_empty_list_says_when_the_other_labs_stocks_are_only_hidden():
+    """
+    With the chair group's other labs not shown, a list can be empty only for want of asking: it said
+    "Nothing here yet" (or "No ... match") without a word about the stocks it was leaving out.
+    """
+    js = _stocks_js()
+    start = js.index('listTable(kind, rows, q')
+    body = js[start:start + 2200]
+    assert 'hidden = null' in body and 'hidden.count > 0' in body
+    assert "'Show them'" in body
+    # In both empty states: after a search, and in place of the guide for a lab starting out.
+    assert '“${q}”.`), hiddenHint,' in body
+    assert 'hiddenHint || el(' in body
+    # And the list is told how many it left out.
+    assert 'count: all.length - shown.length' in js

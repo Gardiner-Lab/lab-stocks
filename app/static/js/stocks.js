@@ -656,6 +656,10 @@ const App = {
       onclick: () => this.orderPrimers(tickedPrimers(), draw) }, glyph('cart'), ' Add selected to order') : null;
     this.onSelection = () => {
       labelBtn.disabled = !this.selected.size;
+      // Disabled with nothing to say why, it read as broken rather than as waiting for a choice.
+      labelBtn.title = this.selected.size
+        ? `Print labels for the ${this.selected.size} chosen`
+        : 'Tick rows in the first column to print labels for them';
       labelBtn.replaceChildren(glyph('label'), ` Labels for selected${this.selected.size ? ` (${this.selected.size})` : ''}`);
       if (orderBtn) {
         const n = tickedPrimers().length;
@@ -682,7 +686,16 @@ const App = {
       this[`q_${kind}`] = query.value;
       const data = await api('GET', `/${PLURAL[kind]}?q=${encodeURIComponent(query.value)}`);
       // Own and deliberately shared stocks always show; a chair group's other stocks on request.
-      put(table, this.listTable(kind, data[PLURAL[kind]].filter((r) => r.mine || r.shared || wide)));
+      const all = data[PLURAL[kind]];
+      const shown = all.filter((r) => r.mine || r.shared || wide);
+      // What that leaves out, so an empty list can say it is only empty for want of asking.
+      const hidden = {
+        count: all.length - shown.length,
+        group: this.chair?.name,
+        show: () => { wideBox.checked = true; wideBox.dispatchEvent(new Event('change')); },
+      };
+      put(table, this.listTable(kind, shown,
+        query.value.trim(), () => { query.value = ''; draw(); query.focus(); }, hidden));
     };
     this.redrawList = draw;
     let timer;
@@ -802,6 +815,7 @@ const App = {
 
   pick(code) {
     return el('input', { type: 'checkbox', checked: this.selected.has(code), title: 'Choose for labels',
+      'aria-label': `Choose ${code} for labels`,
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => { if (e.target.checked) this.selected.add(code); else this.selected.delete(code); this.onSelection?.(); } });
   },
@@ -854,10 +868,27 @@ const App = {
     return el('span', { class: 'lab-tag', title: `${owner}'s, in your chair group: you see it, ${owner} changes it` }, owner);
   },
 
-  listTable(kind, rows) {
+  listTable(kind, rows, q = '', clearSearch = null, hidden = null) {
+    // An empty list may only be empty because the other labs of the chair group are not being shown:
+    // say so, and how many there are, with a way to show them.
+    const hiddenHint = !rows.length && hidden && hidden.count > 0
+      ? el('p', { class: 'hint' },
+        `${hidden.count} ${hidden.count === 1 ? 'is' : 'are'} kept by the other labs of ${hidden.group || 'your chair group'}, which are not shown. `,
+        el('button', { class: 'btn btn-secondary btn-sm', onclick: hidden.show }, 'Show them'))
+      : null;
+    if (!rows.length && q) {
+      // A search that matched nothing used to say "Nothing here yet. New here?", as though the lab had
+      // no stocks of the kind at all, and pointed at the guide for getting started.
+      const what = { glycerol: 'glycerol stocks match', primer: 'primers match', chemical: 'chemicals match',
+        antibody: 'antibodies match', material: 'plant material matches' }[kind] || 'stocks match';
+      return el('div', { class: 'empty' }, el('p', {}, `No ${what} “${q}”.`), hiddenHint,
+        clearSearch ? el('p', {}, el('button', { class: 'btn btn-secondary', onclick: clearSearch }, 'Clear the search')) : null);
+    }
     if (!rows.length) {
+      // With the other labs' stocks only hidden, this is not a lab starting out, so the guide for one
+      // gives way to saying where the stocks are.
       return el('div', { class: 'empty' }, el('p', {}, 'Nothing here yet.'),
-        el('p', { class: 'hint' }, 'New here? ', el('a', { href: url('/help') }, 'How to use Lab Stocks'),
+        hiddenHint || el('p', { class: 'hint' }, 'New here? ', el('a', { href: url('/help') }, 'How to use Lab Stocks'),
           ' — codes, boxes and places, labels, and the order list.'));
     }
     let head = {
@@ -1861,8 +1892,10 @@ const App = {
       buttons: [{ label: 'Keep it', kind: 'secondary' }, { label: 'Cancel the order', kind: 'danger', onClick: () => this.setOrder(o, { status: 'cancelled' }, 'Cancelled') }],
     });
     const out = [];
-    if (o.can_handle && o.status === 'requested') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'ordered' }, `${o.item}: ordered`)) }, '✓ Ordered'));
-    if (o.can_handle && o.status === 'ordered') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'received' }, `${o.item}: received${o.record_code ? `; ${o.record_code} is in stock` : ''}`)) }, glyph('box'), ' Received'));
+    if (o.can_handle && o.status === 'requested') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'ordered' }, `${o.item}: ordered`)),
+      title: 'Mark it ordered, once you have placed the order' }, '✓ Ordered'));
+    if (o.can_handle && o.status === 'ordered') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'received' }, `${o.item}: received${o.record_code ? `; ${o.record_code} is in stock` : ''}`)),
+      title: 'Mark it received, once it has arrived' + (o.record_code ? `: ${o.record_code} is then back in stock` : '') }, glyph('box'), ' Received'));
     if ((o.can_handle && ['requested', 'ordered'].includes(o.status)) || (o.can_change && o.status === 'requested')) {
       out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Cancel', onclick: stop(cancel) }, '✕'));
     }
@@ -1994,5 +2027,21 @@ const App = {
       el('ul', { class: 'plain' }, rec.changes.map((c) => el('li', {}, el('span', { class: 'hint' }, `${localTime(c.changed_at)} · ${c.changed_by || '—'}: `), c.what))));
   },
 };
+
+/*
+ * A click in a row's tick column ticks the box there, instead of opening the record as clicking the
+ * row does. Only the 13px box used to tick, so a near miss while choosing rows for labels took you out
+ * of the list. Caught on the way down, so the row's own click never sees it; a click on the box
+ * itself, and a tick cell with no box in it, are left to behave as before.
+ */
+document.addEventListener('click', (e) => {
+  const cell = e.target.closest?.('td.pick');
+  if (!cell || e.target.matches('input')) return;
+  const box = cell.querySelector('input[type=checkbox]:not(:disabled)');
+  if (!box) return;
+  e.stopPropagation();
+  e.preventDefault();
+  box.click();
+}, true);
 
 document.addEventListener('DOMContentLoaded', () => App.init());

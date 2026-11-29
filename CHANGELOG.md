@@ -5,6 +5,22 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.26.1] - 2026-11-29
+
+### Fixed
+- **A near miss in a list's tick column ticks the row instead of opening it.** Only the 13px box
+  ticked; anywhere else in its cell opened the stock, so a slip while choosing rows for labels took
+  you out of the list. The whole cell ticks now, the box is a little larger, and a screen reader names
+  each box by its row.
+- **A search that finds nothing says so.** It said "Nothing here yet. New here?", as though the lab
+  had no stocks of the kind, and pointed at the guide for getting started. It now says nothing
+  matches what you searched for, and offers to clear the search.
+- **An empty list says when it is only empty because the other labs of the chair group are not
+  shown**, how many they keep, and offers to show them; the guide for a lab starting out gives way to
+  it.
+- **"Labels for selected" says why it cannot be used yet**, and with rows ticked how many labels it
+  will print. "✓ Ordered" and "Received" on an order say what they do, as the buttons beside them did.
+
 ## [0.26.0] - 2026-11-23
 
 ### Changed

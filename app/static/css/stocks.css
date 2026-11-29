@@ -99,6 +99,9 @@ table.data tr.clickable:hover td { background: var(--tt-green-soft); }
 table.data tr.faded td { color: var(--muted); }
 table.data td.code { font-family: ui-monospace, monospace; white-space: nowrap; }
 table.data td.pick, table.data th:first-child { width: 2rem; }
+/* The whole tick cell ticks (see stocks.js), so it says so, and the box is a size you can hit. */
+table.data td.pick:has(input:not(:disabled)) { cursor: pointer; }
+table.data td.pick input[type=checkbox], table.data th.pick input[type=checkbox] { width: 1.05rem; height: 1.05rem; vertical-align: middle; cursor: pointer; }
 table.data tr.fit td.verdict { color: var(--tt-green-ink); }
 table.data tr.misfit td.verdict { color: var(--danger); }
 

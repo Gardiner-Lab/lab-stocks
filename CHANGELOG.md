@@ -5,6 +5,28 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.27.0] - 2026-12-04
+
+### Added
+- **Sort a listing by clicking its column headers.** Click to order by that column, click again to
+  reverse. The rows are reordered in the table already on screen, so nothing is refetched and the
+  ticks you have put in the first column stay where they are.
+
+  Ordering is natural, which is the whole point for codes: ADM-G-0001 before DEMO-G-0002 before
+  DEMO-G-0010, never DEMO-G-0010 before DEMO-G-0002. Numbers carry their units, so 9 °C sorts
+  before 55 °C and 7% before 100%. Dates are the case that needed care — these tables show
+  DD-MM-YYYY, which orders by day before year, so a date is turned back into YYYY-MM-DD before
+  comparing; without that, "the latest thing made" would have been quietly wrong.
+
+  Blank cells sort last whichever way round the column is. A column with no heading is left alone,
+  and so is Place, which already sorts by map, room and freezer — a better order than its text,
+  and two arrows in one header would be two promises.
+
+- **An "Added by" column on glycerol stocks and primers**, so you can find your own records among
+  a shared lab's. Your own name is marked, because the question this column answers is nearly
+  always "which of these are mine"; with the headers sortable, one click on it groups them
+  together. A record with no creator recorded shows a dash rather than an empty cell.
+
 ## [0.26.2] - 2026-11-29
 
 ### Fixed

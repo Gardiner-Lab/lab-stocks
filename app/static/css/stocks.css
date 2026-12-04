@@ -301,3 +301,26 @@ body.embedded .owner-labs { padding-top: .4rem; }
 .place-field select { flex: 1 1 14rem; }
 .th-sort { border: 0; background: none; padding: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
 .th-sort:hover { color: var(--tt-green-dark); }
+
+/* A sortable column header. The arrow is held in a fixed-width slot that is
+   always there, so the heading does not shift sideways when a column is first
+   sorted and the rows do not appear to jump. */
+table.data th.sortable { cursor: pointer; user-select: none; }
+table.data th.sortable:hover { background: var(--border, #ddd); }
+table.data th.sortable:focus-visible { outline: 2px solid var(--accent, #2b6b3f); outline-offset: -2px; }
+table.data th.sortable::after {
+  content: '\2195';            /* up-down: sortable, not yet sorted */
+  display: inline-block;
+  width: 1em;
+  margin-left: .3em;
+  opacity: .35;
+  font-weight: 400;
+}
+table.data th.sorted-up::after { content: '\2191'; opacity: 1; }
+table.data th.sorted-down::after { content: '\2193'; opacity: 1; }
+
+/* The signed-in person's own name in the "Added by" column. Marked rather than
+   coloured alone, so it still reads for anyone who cannot tell the colours
+   apart: that column exists to answer "which of these are mine". */
+td .by-me { font-weight: 600; }
+td .by-me::after { content: ' ·'; opacity: .5; }

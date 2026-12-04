@@ -214,6 +214,7 @@ function localTime(stamp) {
 const euDate = (iso) => (/^\d{4}-\d\d-\d\d$/.test(String(iso || '')) ? String(iso).split('-').reverse().join('-') : (iso || ''));
 
 
+
 const today = () => new Date().toISOString().slice(0, 10);
 const ICON = { glycerol: 'stocks', primer: 'primer', chemical: 'protocol', antibody: 'antibody', material: 'leaf' };   // glyphs
 const NAME = { glycerol: 'glycerol stock', primer: 'primer', chemical: 'chemical', antibody: 'antibody', material: 'plant material' };
@@ -851,7 +852,7 @@ const App = {
       el('thead', {}, el('tr', {}, head.map((h, i) => (i === 0 ? el('th', { class: 'pick' }, all) : el('th', {}, h))))),
       body);
     table.addEventListener('change', (e) => { if (e.target !== all && e.target.closest('td.pick')) all.sync(); });
-    return table;
+    return makeSortable(table);
   },
 
   /**
@@ -868,6 +869,17 @@ const App = {
       owner, r.mine ? ' ✎' : '');
     }
     return el('span', { class: 'lab-tag', title: `${owner}'s, in your chair group: you see it, ${owner} changes it` }, owner);
+  },
+
+  /**
+   * Who entered the record. Their own name is marked, because the question
+   * this column answers is nearly always "which of these are mine".
+   */
+  whoAdded(r) {
+    const who = r.created_by || '';
+    if (!who) return el('span', { class: 'hint', title: 'Not recorded' }, '—');
+    if (who === ST.person.username) return el('span', { class: 'by-me', title: 'You added this' }, who);
+    return who;
   },
 
   listTable(kind, rows, q = '', clearSearch = null, hidden = null) {
@@ -894,17 +906,20 @@ const App = {
           ' — codes, boxes and places, labels, and the order list.'));
     }
     let head = {
-      glycerol: ['', 'Code', 'Plasmid', 'Clone', 'Strain', 'Selection', 'Kept in', 'Made', 'Status'],
-      primer: ['', 'Code', 'Name', 'Sequence (5′→3′)', 'nt', 'Tm', 'Kept in', 'Status'],
+      // 'Added by' on glycerol stocks and primers: with the headers sortable,
+      // one click groups a person's own records, which is the quickest way to
+      // find your own among a shared lab's.
+      glycerol: ['', 'Code', 'Plasmid', 'Clone', 'Strain', 'Selection', 'Kept in', 'Made', 'Status', 'Added by'],
+      primer: ['', 'Code', 'Name', 'Sequence (5′→3′)', 'nt', 'Tm', 'Kept in', 'Status', 'Added by'],
       chemical: ['', 'Code', 'Name', 'CAS number', 'Room', 'Size', 'SDS', 'Out'],
       antibody: ['', 'Code', 'Short code', 'Description', 'Type', 'Producer', 'Source animal', 'Product number', 'Notes about the use', 'Status'],
       material: ['', 'Code', 'Name', 'Tissue', 'Species / plant', 'Collected', 'Experiment', 'Kept in', 'Status'],
     }[kind];
     let cells = {
       glycerol: (r) => [r.plasmid_name, r.clone, r.host, r.selection, r.location, euDate(r.made_on) || localTime(r.created_at).slice(0, 10),
-        r.source === 'sequencing' ? `${r.status} ✓` : r.status],
+        r.source === 'sequencing' ? `${r.status} ✓` : r.status, this.whoAdded(r)],
       primer: (r) => [r.name, el('span', { class: 'mono' }, r.mod5 ? el('span', { class: 'mod-tag' }, r.mod5) : null, r.sequence,
-        r.mod3 ? el('span', { class: 'mod-tag' }, r.mod3) : null), r.length, r.tm !== null ? `${r.tm} °C` : '', r.location, [r.status, this.onOrderMark(r)]],
+        r.mod3 ? el('span', { class: 'mod-tag' }, r.mod3) : null), r.length, r.tm !== null ? `${r.tm} °C` : '', r.location, [r.status, this.onOrderMark(r)], this.whoAdded(r)],
       chemical: (r) => [r.name, el('span', { class: 'mono' }, r.cas), r.room, r.size,
         r.has_sds ? el('span', { title: 'Has its safety data sheet' }, glyph('pdf')) : el('span', { class: 'hint', title: 'No safety data sheet yet' }, '—'),
         [r.status === 'discarded' || !r.mine ? r.status : this.outToggle(r), this.onOrderMark(r)]],

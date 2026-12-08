@@ -24,3 +24,4 @@ jobs:
           for f in app/static/js/stocks.js app/static/js/labels.js app/static/js/dymo.js; do node --check "$f"; done
           node tests/js/dymo.test.js
           node tests/js/sorting.test.js
+          node tests/js/section.test.js

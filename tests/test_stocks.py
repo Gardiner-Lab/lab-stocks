@@ -48,7 +48,8 @@ def test_primers_with_their_tm_and_sequence_search(as_user):
     p = _ok(ana.post('/api/primers', json={'name': 'M13 fwd', 'sequence': "5'-gtaaaacgacggccagt-3'",
                                            'direction': 'forward', 'supplier': 'IDT', 'location': 'Primer box 1 / A1'}), 201)['record']
     assert p['code'] == 'GARD-O-0001' and p['sequence'] == 'GTAAAACGACGGCCAGT'
-    assert p['length'] == 17 and p['gc'] == 52.9 and 48 < p['tm'] < 56, p['tm']
+    assert p['length'] == 17 and p['gc'] == 52.9 and p['tm'] == 48, p['tm']   # as OligoCalc gives it
+    assert 'OligoCalc' in p['tm_method']
     assert ana.post('/api/primers', json={'name': 'bad', 'sequence': 'ACGTXQ'}).status_code == 400
     assert ana.post('/api/primers', json={'name': '', 'sequence': 'ACGT'}).status_code == 400
     deg = _ok(ana.post('/api/primers', json={'name': 'degenerate', 'sequence': 'GAYTGGCARAARTTYGG'}), 201)['record']
@@ -69,8 +70,10 @@ def test_primers_with_their_tm_and_sequence_search(as_user):
 def test_tm_calculation():
     from app import oligo
     # Values as published nearest-neighbour calculators give them (50 mM Na+, 250 nM).
-    assert abs(oligo.tm('GTAAAACGACGGCCAGT') - 52.5) < 2
-    assert abs(oligo.tm('ATGGTGAGCAAGGGCGAGGAG') - 62.5) < 2.5
+    # OligoCalc 3.19's nearest-neighbour Tm at its defaults (50 nM primer, 50 mM Na+), as oligocalc.eu shows it.
+    assert oligo.tm('GTAAAACGACGGCCAGT') == 48
+    assert oligo.tm('ATGGTGAGCAAGGGCGAGGAG') == 59
+    assert oligo.tm('ATGGCCCTTTCTGAAGGTATG') == 52 and oligo.tm('AGATACGCCAATGCACCAGC') == 55
     assert oligo.tm('ACGT') is None
     assert oligo.gc('GGCC') == 100.0 and oligo.gc('AATT') == 0.0
 

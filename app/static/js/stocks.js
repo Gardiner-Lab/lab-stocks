@@ -283,8 +283,19 @@ const App = {
   },
 
   route() {
-    const hash = location.hash.slice(1) || 'glycerol';
+    // The page with no section asked for opens the one this tab was last in (primers, say), not glycerol
+    // stocks every time. sessionStorage is the tab's own, kept while the suite's other pages are visited.
+    const known = (s) => Boolean(SINGULAR[s]) || s === 'orders';
+    let hash = location.hash.slice(1);
+    if (!hash) {
+      let kept = null;
+      try { kept = sessionStorage.getItem('stocks.section'); } catch (e) { /* private window */ }
+      if (known(kept)) { history.replaceState(history.state, '', `#${kept}`); hash = kept; }
+    }
+    hash = hash || 'glycerol';
     const record = hash.match(/^(glycerol|primer|chemical|antibody|material)=(.+)$/);
+    const section = record ? PLURAL[record[1]] : hash;
+    if (known(section)) { try { sessionStorage.setItem('stocks.section', section); } catch (e) { /* not kept */ } }
     for (const tab of document.querySelectorAll('.view-tab')) {
       tab.classList.toggle('active', tab.dataset.view === (record ? PLURAL[record[1]] : hash));
     }
@@ -1603,7 +1614,7 @@ const App = {
             else toast('Copying is blocked here: select the sequence and copy it', 'error', 4000);
           } }, 'Copy')),
         el('div', { class: 'hint' }, 'Reverse complement: ', el('span', { class: 'mono' }, revcomp(rec.sequence)))),
-      this.facts([['Length', `${rec.length} nt`], ['GC', `${rec.gc}%`], ['Tm', rec.tm !== null ? `${rec.tm} °C (nearest neighbour, 50 mM Na⁺, 250 nM primer)` : null],
+      this.facts([['Length', `${rec.length} nt`], ['GC', `${rec.gc}%`], ['Tm', rec.tm !== null ? `${rec.tm} °C (${rec.tm_method})` : null],
         ['Direction', rec.direction], ['Target', rec.target], ['Purpose', rec.purpose],
         ['5′ modification', rec.mod5], ['3′ modification', rec.mod3], ['Other modifications', rec.modifications],
         ['Supplier', rec.supplier], ['Ordered on', euDate(rec.ordered_on)], ['Concentration', rec.concentration], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],

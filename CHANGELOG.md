@@ -5,6 +5,18 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.28.0] - 2026-12-08
+
+### Changed
+- **A primer's Tm is OligoCalc's nearest-neighbour Tm**, as the Sequence Editor now gives it by default
+  and as oligocalc.eu shows it: Sugimoto 1996 values, 50 nM primer, 50 mM Na⁺, no magnesium, whole
+  degrees. It was SantaLucia 1998 at 250 nM, a few degrees off both, so a primer saved from the editor
+  showed a different Tm here. The record says how its Tm was calculated. Worked out when shown, so every
+  primer already in stock shows the new value; nothing stored changes. A degenerate primer keeps the
+  salt-adjusted formula.
+- **Lab Stocks opens on the section this tab was last in** (primers, say), not glycerol stocks every time.
+  Kept for the tab while the suite's other pages are visited; a new tab starts on glycerol stocks.
+
 ## [0.27.0] - 2026-12-04
 
 ### Added

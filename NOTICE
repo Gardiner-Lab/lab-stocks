@@ -5,6 +5,11 @@ This program is free software: you can redistribute it and/or modify it under
 the terms of the GNU General Public License as published by the Free Software
 Foundation, version 3 or (at your option) any later version. See LICENSE.
 
+A primer's Tm (app/oligo.py) follows the nearest-neighbour method of OligoCalc 3.19,
+written here from its published description, not copied: Kibbe WA (2007), Nucleic
+Acids Research 35:W43-W46; with the values of Sugimoto N et al. (1996), Nucleic
+Acids Research 24:4501-4505.
+
 It includes, unchanged, in app/static/vendor:
 
 qrcode-generator 1.4.4 (label QR codes)

@@ -144,7 +144,7 @@ def delete_share(person, share_id):
 @api.put('/shares/chair')
 @signed_in
 def put_chair_share(person):
-    """Turn a chair group's share-everything on or off (administrators only)."""
+    """Turn a chair group's share-everything on or off (a lab admin of one of the group's labs)."""
     data = _body()
     return jsonify(shares.set_chair(person, data.get('lab'), bool(data.get('on')), bool(data.get('can_edit'))))
 
@@ -449,11 +449,11 @@ def send_to_elab_again(person, collection, ident):
 
 
 def _seed_lot(person, code: str) -> dict:
-    """A seed lot of the Seed Bank (read only), of one of this person's labs (an administrator: any)."""
+    """A seed lot of the Seed Bank (read only), of one of this person's labs."""
     lot = elab.seed_lot(code)
     if lot is None:
         raise records.NotFound('No such seed lot')
-    if not person.is_admin and lot['lab'].casefold() not in {n.casefold() for n in records.labs_of(person)}:
+    if lot['lab'].casefold() not in {n.casefold() for n in records.labs_of(person)}:
         raise records.Forbidden("Only the lot's lab sees it in eLab")
     return lot
 

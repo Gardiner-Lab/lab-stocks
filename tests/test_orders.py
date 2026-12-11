@@ -58,7 +58,10 @@ def test_order_requests_reach_their_labs_lab_admin(as_user, world):
     assert _ok(ana.get('/api/orders'))['waiting'] == 0                 # the number is for those who order
     assert [o['item'] for o in _ok(olga.get('/api/orders'))['orders']] == ['Tips']
     assert lead.get(f"/api/orders/{_ok(zoe.get('/api/orders'))['orders'][0]['id']}").status_code == 404
-    assert len(_ok(boss.get('/api/orders'))['orders']) == 4
+    # The administrator, in no lab, sees and handles none of them.
+    assert _ok(boss.get('/api/orders'))['orders'] == [] and _ok(boss.get('/api/me'))['orders']['handles'] == []
+    assert boss.get(f"/api/orders/{taq['id']}").status_code == 404
+    assert boss.put(f"/api/orders/{taq['id']}", json={'status': 'ordered'}).status_code == 404
     # Only the lab admin orders; the one who asked may change or cancel it until then.
     assert ana.put(f"/api/orders/{taq['id']}", json={'status': 'ordered'}).status_code == 403
     _ok(ana.put(f"/api/orders/{taq['id']}", json={'quantity': '1 × 100 U'}))
@@ -141,3 +144,31 @@ def test_a_chemical_marked_out_goes_on_the_order_list_and_comes_back_in_stock(as
     rec = _ok(ana.get('/api/chemicals/GARD-C-0001'))['record']
     assert rec['status'] == 'in stock' and rec['order'] is None
     assert f"(order {order['id']} received)" in rec['changes'][0]['what']
+
+
+def test_an_administrator_handles_only_the_orders_of_labs_they_are_lab_admin_of(as_user, world):
+    """Being the suite's administrator is no part of ordering: a member of a lab, they are a member there."""
+    _lab_admins(world, 'lead')
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO lab_members (username, lab_id, role, lab_admin, joined_at) VALUES ('boss', 1, 'member', 0, '2')")
+    conn.commit()
+    conn.close()
+    ana, zoe, boss = as_user('ana'), as_user('zoe'), as_user('boss')
+    mine = _ok(ana.post('/api/orders', json={'item': 'Phusion polymerase'}), 201)['order']
+    theirs = _ok(zoe.post('/api/orders', json={'item': 'Tips'}), 201)['order']
+    # A member of Gardiner Lab: its orders, as any member; not Other Lab's; ordering none.
+    assert [o['item'] for o in _ok(boss.get('/api/orders'))['orders']] == ['Phusion polymerase']
+    assert _ok(boss.get('/api/me'))['orders']['handles'] == [] and _ok(boss.get('/api/orders'))['waiting'] == 0
+    assert boss.get(f"/api/orders/{theirs['id']}").status_code == 404
+    assert boss.put(f"/api/orders/{mine['id']}", json={'status': 'ordered'}).status_code == 403
+    assert boss.put(f"/api/orders/{theirs['id']}", json={'status': 'ordered'}).status_code == 404
+    assert 'Tips' not in boss.get('/api/orders.csv').get_data(as_text=True)
+    # Made Gardiner Lab's lab admin, they order its requests, and still not Other Lab's.
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("UPDATE lab_members SET role = 'lab_lead', lab_admin = 1 WHERE username = 'boss'")
+    conn.commit()
+    conn.close()
+    boss = as_user('boss')
+    assert _ok(boss.get('/api/me'))['orders']['handles'] == ['Gardiner Lab']
+    _ok(boss.put(f"/api/orders/{mine['id']}", json={'status': 'ordered'}))
+    assert boss.put(f"/api/orders/{theirs['id']}", json={'status': 'ordered'}).status_code == 404

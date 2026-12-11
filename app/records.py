@@ -2,8 +2,10 @@
 Glycerol stocks, primers, chemicals and antibodies: making, changing, finding them, and who sees what.
 
 A record belongs to the lab of whoever made it. Everyone in that lab sees and
-changes it; other labs do not see it at all; administrators see all. Every
-change is logged.
+changes it; other labs do not see it at all (unless their chair group or a share
+lets them). Being the suite's administrator gives no more: an administrator sees
+the records of the labs they are a member of, as anyone there. Every change is
+logged.
 
 Codes start with the lab's code (the same as in the Seed Bank, when the lab has
 one there), then G for a glycerol stock, O for an oligo (primer), C for a
@@ -81,8 +83,8 @@ def lab_of(person: Person, chosen: Optional[str] = None, strict: bool = False) -
 
 
 def leads(person: Person, lab: str) -> bool:
-    """Chooses this lab's code: its lead, an admin, or anyone for their own records without a lab."""
-    return person.is_admin or person.leads(lab) or lab.startswith('user:')
+    """Chooses this lab's code: its lead, or anyone for their own records without a lab."""
+    return person.leads(lab) or lab.startswith('user:')
 
 
 def _own(person: Person) -> set:
@@ -139,7 +141,7 @@ def sees(person: Person, kind: Optional[str] = None) -> set:
 
 
 def can_see(person: Person, row, kind: Optional[str] = None) -> bool:
-    return person.is_admin or (row['lab'] or '').casefold() in sees(person, kind)
+    return (row['lab'] or '').casefold() in sees(person, kind)
 
 
 def can_change(person: Person, row, kind: Optional[str] = None) -> bool:
@@ -147,8 +149,6 @@ def can_change(person: Person, row, kind: Optional[str] = None) -> bool:
     Their own lab's, or a lab's that shared this list and let them change it. A
     chair group's other labs see a stock but, without such a share, do not change it.
     """
-    if person.is_admin:
-        return True
     lab = (row['lab'] or '').casefold()
     if lab in _own(person):
         return True
@@ -265,7 +265,7 @@ def set_lab_code(person: Person, code: str, chosen: Optional[str] = None) -> dic
     if not LAB_CODE.fullmatch(code):
         raise ValueError('A lab code is 1 to 6 letters and digits, starting with a letter, e.g. GL')
     if not leads(person, lab):
-        raise Forbidden("Only the lab's lead or an administrator chooses the lab's code")
+        raise Forbidden("Only the lab's lead chooses the lab's code")
     with connect() as conn:
         if _has_records(conn, lab):
             raise ValueError('The lab already has stocks: its code is fixed, as codes on labels never change')

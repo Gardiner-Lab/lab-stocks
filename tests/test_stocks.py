@@ -89,10 +89,56 @@ def test_a_lab_keeps_its_stocks_and_other_labs_do_not_see_them(as_user):
         assert zoe.put(path, json={'notes': 'x'}).status_code == 404
     assert _ok(zoe.get('/api/glycerol'))['glycerol'] == [] and _ok(zoe.get('/api/primers/sequences'))['primers'] == []
     assert _ok(zoe.get('/api/search?q=P1'))['results'] == []
-    # Zoe's lab has its own code and numbering; the admin sees both.
+    # Zoe's lab has its own code and numbering; the administrator, in no lab, sees neither.
     zg = _ok(zoe.post('/api/glycerol', json={'plasmid_name': 'pY'}), 201)['record']
     assert zg['code'] == 'OL-G-0001'
-    assert {x['code'] for x in _ok(boss.get('/api/glycerol'))['glycerol']} == {g['code'], zg['code']}
+    assert _ok(boss.get('/api/glycerol'))['glycerol'] == []
+
+
+def test_an_administrator_has_no_rights_beyond_their_own_labs(as_user, world):
+    """The suite's administrator manages accounts; here they are anyone, with only their own labs' stocks."""
+    import sqlite3
+    place = 'c3cd09ba9f18'
+    ana, zoe, boss = as_user('ana'), as_user('zoe'), as_user('boss')
+    mine = _ok(ana.post('/api/chemicals', json={'name': 'Ethanol', 'place_id': place}), 201)['record']
+    pr = _ok(ana.post('/api/primers', json={'name': 'P1', 'sequence': 'ACGTACGTACGTACGTAC'}), 201)['record']
+    theirs = _ok(zoe.post('/api/chemicals', json={'name': 'Methanol', 'place_id': place}), 201)['record']
+
+    def shut_out(who, rec):
+        path = f"/api/chemicals/{rec['code']}"
+        assert who.get(path).status_code == 404
+        assert who.put(path, json={'room': 'x'}).status_code == 404
+        assert who.delete(path).status_code == 404
+        assert who.post('/api/orders', json={'record': rec['code']}).status_code == 404
+
+    # In no lab: nothing of any lab, to list, find, open, change, delete, order or find at a place.
+    for rec in (mine, theirs):
+        shut_out(boss, rec)
+    assert _ok(boss.get('/api/chemicals'))['chemicals'] == [] and _ok(boss.get('/api/search?q=anol'))['results'] == []
+    assert _ok(boss.get('/api/primers/sequences'))['primers'] == []
+    assert _ok(boss.get(f'/api/places/{place}'))['records'] == []
+    assert boss.put('/api/lab', json={'code': 'BOSS', 'lab': 'Gardiner Lab'}).status_code == 400
+    own = _ok(boss.post('/api/chemicals', json={'name': 'Own'}), 201)['record']
+    assert own['lab'] == 'user:boss' and _codes(_ok(boss.get('/api/chemicals'))) == {own['code']}
+
+    # A member of Gardiner Lab: its stocks, as any member there, and still nothing of Other Lab's.
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO members VALUES ('boss', 1, 'member')")
+    conn.commit()
+    conn.close()
+    boss = as_user('boss')
+    assert _ok(boss.get(f"/api/chemicals/{mine['code']}"))['record']['name'] == 'Ethanol'
+    _ok(boss.put(f"/api/primers/{pr['code']}", json={'location': 'Box 9'}))
+    assert _codes(_ok(boss.get('/api/chemicals'))) == {mine['code']}
+    assert {r['code'] for r in _ok(boss.get(f'/api/places/{place}'))['records']} == {mine['code']}
+    shut_out(boss, theirs)
+    # A member, not the lead: the lab's code is not theirs to choose.
+    assert _ok(boss.get('/api/lab'))['can_change'] is False
+    assert boss.put('/api/lab', json={'code': 'BOSS'}).status_code == 403
+
+
+def _codes(payload, key='chemicals'):
+    return {r['code'] for r in payload[key]}
 
 
 def test_lab_code_follows_the_seed_bank_and_can_be_chosen_before_the_first_stock(as_user):
@@ -380,7 +426,7 @@ def test_the_suite_is_offered_the_owner_labs_tab(world, as_user):
     """
     manifest = _ok(as_user('lead').get('/suite-manifest.json'))
     tab = next(t for t in manifest['tabs'] if t['id'] == 'stocks-elab-owners')
-    assert tab['section'] == 'admin' and 'admin' in tab['roles']
+    assert tab['section'] == 'admin' and 'lab_admin' in tab['roles'] and 'admin' not in tab['roles']
     assert tab['src'].endswith('/elab-owners?embed=1')
     page = as_user('lead').get('/elab-owners')
     assert page.status_code == 200
@@ -428,7 +474,7 @@ def test_a_lab_admin_keeps_the_labs_disposal_routes(as_user, world):
     _lab_admins(world, 'lead')
     ana, lead, zoe, olga, boss = (as_user(u) for u in ('ana', 'lead', 'zoe', 'olga', 'boss'))
     assert _ok(ana.get('/api/disposal')) == {'lab': 'Gardiner Lab', 'routes': [], 'can_set': False}
-    # Only the lab's lab admin (or an administrator) changes them.
+    # Only the lab's lab admin changes them (not an administrator as such).
     assert ana.put('/api/disposal', json={'routes': ['Sink']}).status_code == 403
     assert olga.put('/api/disposal', json={'lab': 'Gardiner Lab', 'routes': ['Sink']}).status_code == 400   # not her lab
     kept = _ok(lead.put('/api/disposal', json={'routes': [
@@ -440,7 +486,8 @@ def test_a_lab_admin_keeps_the_labs_disposal_routes(as_user, world):
     assert _ok(ana.get('/api/disposal'))['routes'] == kept['routes']
     assert _ok(zoe.get('/api/disposal'))['routes'] == []
     assert zoe.get('/api/disposal?lab=Gardiner Lab').status_code == 400
-    assert _ok(boss.get('/api/disposal?lab=Gardiner Lab'))['can_set'] is True
+    assert boss.get('/api/disposal?lab=Gardiner Lab').status_code == 400               # not his lab
+    assert boss.put('/api/disposal', json={'lab': 'Gardiner Lab', 'routes': ['Sink']}).status_code == 400
     # A chemical keeps the words chosen, whatever happens to the list later.
     made = _ok(ana.post('/api/chemicals', json={'name': 'DCM', 'disposal': kept['routes'][0]}), 201)['record']
     _ok(lead.put('/api/disposal', json={'routes': ['Something else']}))

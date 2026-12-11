@@ -5,6 +5,19 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+### Changed
+- **The suite's administrator gets no extra rights in Lab Stocks.** The administrator account is there
+  to manage accounts and labs on the dashboard, nothing more. Here an administrator is an ordinary
+  account: they see and change the stocks of the labs they are a member of, with the rights of their
+  role there, and whatever another lab has shared with them; no other lab's stocks, orders, disposal
+  routes, shares, labels or eLab settings. An administrator in no lab sees only their own.
+- **What only an administrator could do is now the lab admin's.** Turning on *share everything* for a
+  chair group is done by a lab admin of one of the group's labs. The lab's disposal routes, its orders,
+  its eLab connection and the eLab owners' labs were already the lab admin's; an administrator no longer
+  does them as well. A lab's code is chosen by its lead only.
+- **Sharing a lab's stocks is for its lead or lab admin**: the step where an administrator in no lab
+  chose which lab to share for is gone.
+
 ## [0.28.0] - 2026-12-08
 
 ### Changed

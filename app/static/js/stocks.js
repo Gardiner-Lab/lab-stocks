@@ -337,10 +337,9 @@ const App = {
     return line;
   },
 
-  /** Does this person share the chosen lab's stocks (its lead or lab admin, or an administrator)? */
+  /** Does this person share the chosen lab's stocks (its lead or lab admin; being an administrator is no part of it)? */
   canShareLab() {
     const lab = this.meta.lab.lab;
-    if (this.meta.person.is_admin) return true;
     if (lab.startsWith('user:')) return false;              // own stocks, no lab to share with
     return (this.meta.person.labs || []).some((m) => m.lab && m.lab.toLowerCase() === lab.toLowerCase()
       && (m.role === 'lab_lead' || m.lab_admin));
@@ -351,15 +350,9 @@ const App = {
     if (!this.canShareLab()) return null;
     const lab = this.meta.lab.lab;
     const line = el('p', { class: 'lab-code-line share-line' });
-    const own = !lab.startsWith('user:');                   // an administrator in no lab chooses one to share from
     const draw = async () => {
       let s;
-      try { s = await api('GET', `/shares${own ? `?lab=${encodeURIComponent(lab)}` : ''}`); } catch (e) { return; }
-      if (s.needs_lab) {
-        put(line, 'As an administrator you can share any lab\'s stocks. ',
-          el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.manageShares(null, draw) }, glyph('link'), ' Share stocks…'));
-        return;
-      }
+      try { s = await api('GET', `/shares?lab=${encodeURIComponent(lab)}`); } catch (e) { return; }
       const n = s.shares.length;
       const chairOn = s.chair_sharing && s.chair_sharing.on;
       put(line,
@@ -373,17 +366,10 @@ const App = {
     return line;
   },
 
-  /** The dialog for sharing a lab's lists, removing shares, and (for an admin) the chair-group-wide switch. */
+  /** The dialog for sharing a lab's lists, removing shares, and (for its lab admin) the chair-group-wide switch. */
   async manageShares(lab, after) {
     let s;
-    try { s = await api('GET', `/shares${lab && !lab.startsWith('user:') ? `?lab=${encodeURIComponent(lab)}` : ''}`); } catch (e) { toast(e.message, 'error'); return; }
-    if (s.needs_lab) {
-      // An administrator in no lab: which lab's stocks to share.
-      formModal({ title: 'Which lab?', label: 'Open', intro: 'Choose the lab whose stocks you are sharing.',
-        fields: [{ name: 'lab', label: 'Lab', type: 'select', options: s.labs }],
-        submit: async (v) => { this.manageShares(v.lab, after); } });
-      return;
-    }
+    try { s = await api('GET', `/shares?lab=${encodeURIComponent(lab)}`); } catch (e) { toast(e.message, 'error'); return; }
     const kindName = { glycerol: 'Glycerol stocks', primer: 'Primers', chemical: 'Chemicals',
       antibody: 'Antibodies', material: 'Plant material', all: 'Everything' };
     const targetName = (sh) => (sh.target_kind === 'chair' ? `your chair group${s.group ? ` (${s.group.name})` : ''}`
@@ -445,10 +431,10 @@ const App = {
               toast('Shared');
             } }, 'Share')),
 
-          // The whole chair group sharing everything: administrators only.
+          // The whole chair group sharing everything: a lab admin of one of its labs.
           s.group && s.can_set_chair ? el('div', { class: 'chair-share' },
             el('h3', {}, `Share everything across ${s.group.name}`),
-            el('p', { class: 'hint' }, 'Every lab of the chair group sees each other\'s stocks. As an administrator you can let them change each other\'s too.'),
+            el('p', { class: 'hint' }, 'Every lab of the chair group sees each other\'s stocks. As a lab admin in the group you can let them change each other\'s too: agree it with the other labs first.'),
             (() => {
               const on = s.chair_sharing.on;
               const canEdit = s.chair_sharing.can_edit;

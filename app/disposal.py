@@ -17,9 +17,7 @@ MAX_TEXT = 300
 
 
 def _lab(person: Person, lab: Optional[str]) -> str:
-    """One of their labs; an administrator, any lab named."""
-    if lab and person.is_admin:
-        return str(lab).strip()
+    """One of their labs (being an administrator opens no other lab's)."""
     return records.lab_of(person, lab, strict=True)
 
 

@@ -79,7 +79,7 @@ def create_app() -> Flask:
             'tabs': [
                 {'id': 'stocks-elab-owners', 'title': "eLab owners' labs", 'icon': '\U0001f9ea',
                  'glyph': 'stocks', 'section': 'admin',
-                 'roles': ['admin', 'lab_admin', 'lab_lead'],
+                 'roles': ['lab_admin', 'lab_lead'],
                  # The suite frames this path as given, so it carries the prefix Lab Stocks is served at.
                  'src': f'{request.script_root}/elab-owners?embed=1'},
             ],

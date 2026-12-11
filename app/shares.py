@@ -11,9 +11,9 @@ may change — a lab's stocks:
   (every lab in it, as the group stands). The share is read-only, or lets
   the other lab change and delete the records too. Kept in `shares`.
 
-* **A whole chair group shares everything.** An administrator turns on sharing
-  for a chair group, so all its labs see each other's stocks; it can also let
-  them change each other's. Kept in `chair_sharing`, keyed by the group's id in
+* **A whole chair group shares everything.** A lab admin of one of its labs
+  turns on sharing for the chair group, so all its labs see each other's
+  stocks; it can also let them change each other's. Kept in `chair_sharing`, keyed by the group's id in
   the suite. This is the group-wide switch; it stacks with any per-lab shares,
   so a lab can share everything with its own chair group and, as well, one list
   with a single lab of another group.
@@ -162,15 +162,10 @@ def editable_in(person: Person) -> Dict[str, Set[str]]:
 
 def _owner_lab(person: Person, lab: Optional[str]) -> str:
     """
-    The lab a share is for. An administrator may name any lab; otherwise it must
-    be one of the person's own that they lead or are lab admin of.
+    The lab a share is for: one of the person's own that they lead or are lab
+    admin of. Being an administrator opens no other lab's.
     """
     from app.records import lab_of, labs_of
-    if person.is_admin:
-        chosen = (lab or '').strip() or labs_of(person)[0]
-        if not chosen or chosen.startswith('user:'):
-            raise ValueError('Name the lab to share')
-        return chosen
     own = {n.casefold(): n for n in labs_of(person)}
     chosen = own.get((lab or '').strip().casefold()) if lab else lab_of(person)
     if chosen is None:
@@ -186,11 +181,6 @@ def list_for(person: Person, lab: Optional[str] = None) -> dict:
     group shares everything. Also the labs it could share with (its chair group's
     other labs, and every other lab), for the form.
     """
-    if person.is_admin and not (lab or '').strip():
-        from app.records import labs_of
-        if labs_of(person)[0].startswith('user:'):
-            # An administrator in no lab shares on a lab's behalf: the page asks which.
-            return {'needs_lab': True, 'labs': chairs.labs_for(person)}
     owner = _owner_lab(person, lab)
     group = chairs.info(person, owner)['group']
     with connect() as conn:
@@ -212,7 +202,7 @@ def list_for(person: Person, lab: Optional[str] = None) -> dict:
             'group': group,
             'chair_sharing': {'on': optin is not None, 'can_edit': bool(optin['can_edit']) if optin else False}
                              if group else None,
-            'can_set_chair': person.is_admin}
+            'can_set_chair': person.administers(owner)}
 
 
 def create(person: Person, lab: Optional[str], kind: str, target_kind: str, target: str,
@@ -269,10 +259,10 @@ def remove(person: Person, share_id: str, lab: Optional[str] = None) -> dict:
 
 
 def set_chair(person: Person, lab: Optional[str], on: bool, can_edit: bool) -> dict:
-    """Turn a chair group's share-everything on or off. Administrators only."""
-    if not person.is_admin:
-        raise Forbidden('Only an administrator turns on sharing for a chair group')
+    """Turn a chair group's share-everything on or off: a lab admin of one of its labs."""
     owner = _owner_lab(person, lab)
+    if not person.administers(owner):
+        raise Forbidden("Only a lab admin of one of the chair group's labs turns on sharing for the group")
     gid = chairs.group_id(owner)
     if gid is None:
         raise ValueError('This lab is not in a chair group')

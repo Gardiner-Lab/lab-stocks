@@ -42,7 +42,8 @@ Trellis Tools' glycerol stocks, primers, chemicals and antibodies.
     DYMO labels), photos and files;
   - links from the Lab Notebook (`@`), with the pages that mention each stock.
 - **Who sees what:** a lab's stocks are shared within the lab and not seen by other labs.
-  Administrators see all. Every change is logged.
+  The suite's administrator manages accounts and labs, and gets no extra rights here: they see
+  and change only what their own labs (and their role there) give them. Every change is logged.
 - **Lab codes** are the same as the Seed Bank's when the lab has one there.
 
 ## Running it
@@ -122,8 +123,8 @@ Beyond a chair group's read-only view, stocks can be shared on purpose.
   **see** the stocks, or **change and delete** them as well. So one lab can hand
   the shared chemicals list to a neighbour to keep up to date, while its primers
   stay its own.
-- **A whole chair group shares everything.** An administrator turns on sharing
-  for a chair group, so all its labs see each other's stocks, and optionally
+- **A whole chair group shares everything.** A lab admin of one of its labs turns on
+  sharing for the chair group, so all its labs see each other's stocks, and optionally
   change them. This stacks with per-lab shares: a lab can share everything within
   its own chair group and, as well, a single list with one lab of another group.
 - A shared stock still **belongs to the lab that made it**. It shows that lab,

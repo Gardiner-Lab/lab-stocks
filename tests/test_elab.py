@@ -739,8 +739,8 @@ def test_a_records_page_links_to_its_elab_sample_and_sends_again(as_user, world,
     news = [x for i, x in fake.samples.items() if x['name'].startswith(b['code']) and not x['archived']]
     assert len(news) == 1 and news[0]['altID'] == ''
     assert _ok(ana.get(f"/api/glycerol/{b['code']}"))['record']['elab']['state'] == 'sent'
-    # An administrator sees it too.
-    assert _ok(as_user('boss').get(f"/api/glycerol/{a['code']}"))['record']['elab'] is not None
+    # The suite's administrator, in no lab, does not see it at all.
+    assert as_user('boss').get(f"/api/glycerol/{a['code']}").status_code == 404
 
 
 def test_a_sample_already_there_is_found_by_its_code(as_user, world, fake):
@@ -798,6 +798,22 @@ def test_a_lab_admin_connects_the_lab_on_the_page(as_user, world, fake, monkeypa
     assert [k for k, _, _ in s['all_kinds']] == ['glycerol', 'material', 'seed']
     # Only the lab admin; only eLab's own hosts; a token eLab accepts.
     assert ana.post('/api/elab/check', json={'url': 'https://uu.elabjournal.com', 'token': 'secret'}).status_code == 403
+    # Not the suite's administrator: in no lab, they name a lab not theirs; a member of the lab, they are a member.
+    boss = as_user('boss')
+    assert boss.post('/api/elab/check', json={'lab': 'Gardiner Lab', 'url': 'uu.elabjournal.com', 'token': 'secret'}).status_code == 400
+    assert boss.put('/api/elab', json={'lab': 'Gardiner Lab', 'url': 'uu.elabjournal.com', 'token': 'secret'}).status_code == 400
+    assert boss.get('/api/elab/import?lab=Gardiner%20Lab').status_code == 400
+    assert boss.get('/api/elab/owner-labs').status_code == 403
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO lab_members (username, lab_id, role, lab_admin, joined_at) VALUES ('boss', 1, 'member', 0, '2')")
+    conn.commit()
+    conn.close()
+    boss = as_user('boss')
+    assert _ok(boss.get('/api/elab'))['can_set'] is False
+    assert boss.post('/api/elab/check', json={'url': 'uu.elabjournal.com', 'token': 'secret'}).status_code == 403
+    assert boss.put('/api/elab', json={'url': 'uu.elabjournal.com', 'token': 'secret'}).status_code == 403
+    assert boss.get('/api/elab/import').status_code == 403
+    assert boss.get('/api/elab/people').status_code == 403
     assert 'not an eLab address' in lead.post('/api/elab/check', json={'url': 'http://moclo:5000', 'token': 'secret'}).get_json()['error']
     assert 'did not accept' in lead.post('/api/elab/check', json={'url': 'uu.elabjournal.com', 'token': 'nope'}).get_json()['error']
     found = _ok(lead.post('/api/elab/check', json={'url': 'uu.elabjournal.com', 'token': 'secret'}))
@@ -857,7 +873,7 @@ def test_a_seed_lots_page_in_the_seed_bank_shows_it_in_elab_and_sends_it(as_user
     # Another lab's, or none: not shown.
     assert as_user('zoe').get('/api/elab/seed-lots/GARD-S-0001').status_code == 403
     assert ana.get('/api/elab/seed-lots/GARD-S-0099').status_code == 404
-    assert _ok(as_user('boss').get('/api/elab/seed-lots/GARD-S-0001'))['elab'] is not None
+    assert as_user('boss').get('/api/elab/seed-lots/GARD-S-0001').status_code == 403      # an administrator in no lab
 
 
 def test_a_seed_lots_page_shows_nothing_when_its_lab_does_not_copy_them(as_user, world, monkeypatch):

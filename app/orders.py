@@ -6,7 +6,8 @@ antibody's page (its details come along), or with the order request form for
 anything else (an enzyme, a kit, tips). A chemical marked out is put on the list
 by itself. Everyone in a lab sees the lab's orders, and those of the other labs
 of its chair group (the suite's), so the group sees what is asked for already;
-no other lab's. A lab's lab admins (and administrators) handle the lab's orders:
+no other lab's. A lab's lab admins handle the lab's orders (being the suite's
+administrator gives no part in it):
 mark them ordered, then received, or cancel them; the one who asked changes or
 cancels their request until it is ordered.
 
@@ -45,9 +46,9 @@ def _out(row, person: Person) -> dict:
 def _sees(person: Person, row) -> bool:
     """
     Their own lab's orders, those of the other labs of its chair group, and those
-    of a lab that shared the list the order is for; administrators all.
+    of a lab that shared the list the order is for.
     """
-    return person.is_admin or (row['lab'] or '').casefold() in sees(person, row['record_kind'])
+    return (row['lab'] or '').casefold() in sees(person, row['record_kind'])
 
 
 def _row(conn, person: Person, order_id) -> Any:
@@ -62,10 +63,7 @@ def _row(conn, person: Person, order_id) -> Any:
 
 
 def handles(person: Person) -> List[str]:
-    """The labs whose orders this person handles."""
-    if person.is_admin:
-        with connect() as conn:
-            return sorted({r['lab'] for r in conn.execute('SELECT DISTINCT lab FROM orders')} | set(labs_of(person)))
+    """The labs whose orders this person handles: those they are lab admin of."""
     return [lab for lab in labs_of(person) if person.administers(lab)]
 
 
@@ -76,7 +74,7 @@ def waiting(person: Person) -> int:
         return 0
     with connect() as conn:
         rows = conn.execute("SELECT lab FROM orders WHERE status = 'requested'").fetchall()
-    return sum(1 for r in rows if person.is_admin or r['lab'].casefold() in labs)
+    return sum(1 for r in rows if r['lab'].casefold() in labs)
 
 
 def list_orders(person: Person, status: str = '', q: str = '', limit: int = 500) -> List[dict]:

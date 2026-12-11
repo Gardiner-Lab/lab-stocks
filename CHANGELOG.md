@@ -5,6 +5,7 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-11
 ### Changed
 - **The suite's administrator gets no extra rights in Lab Stocks.** The administrator account is there
   to manage accounts and labs on the dashboard, nothing more. Here an administrator is an ordinary

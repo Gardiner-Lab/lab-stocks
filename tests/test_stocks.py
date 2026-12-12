@@ -31,7 +31,14 @@ def test_a_glycerol_stock_for_a_confirmed_plasmid(as_user):
     detail = _ok(ana.get('/api/glycerol/gard-g-0001'))['record']
     assert detail['plasmid_name'] == 'pGreen-35S-GFP' and [s['code'] for s in detail['same_plasmid']] == ['GARD-G-0002']
     assert 'created GARD-G-0001 on confirming the plasmid by sequencing' in detail['changes'][0]['what']
-    assert ana.post('/api/glycerol', json={'clone': '1'}).status_code == 400, 'it must say which plasmid'
+    # Without a plasmid: an empty strain, or one whose plasmid is not in the editor's library.
+    bare = _ok(ana.post('/api/glycerol', json={'host': 'GV3101', 'selection': 'rifampicin'}), 201)['record']
+    assert bare['code'] == 'GARD-G-0003' and bare['plasmid_id'] == '' and bare['plasmid_name'] == ''
+    assert _ok(ana.get('/api/glycerol/GARD-G-0003'))['record']['plasmid'] == {'state': 'unlinked'}
+    named = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pSoup', 'host': 'GV3101'}), 201)['record']
+    assert named['plasmid_name'] == 'pSoup' and named['plasmid_id'] == ''
+    _ok(ana.put('/api/glycerol/GARD-G-0003', json={'plasmid_name': 'empty GV3101'}))
+    assert _ok(ana.get('/api/glycerol/GARD-G-0003'))['record']['plasmid_name'] == 'empty GV3101'
     _ok(ana.put('/api/glycerol/GARD-G-0001', json={'status': 'used up'}))
     assert ana.put('/api/glycerol/GARD-G-0001', json={'status': 'lost'}).status_code == 400
 
@@ -41,7 +48,8 @@ def test_primers_with_their_tm_and_sequence_search(as_user):
     p = _ok(ana.post('/api/primers', json={'name': 'M13 fwd', 'sequence': "5'-gtaaaacgacggccagt-3'",
                                            'direction': 'forward', 'supplier': 'IDT', 'location': 'Primer box 1 / A1'}), 201)['record']
     assert p['code'] == 'GARD-O-0001' and p['sequence'] == 'GTAAAACGACGGCCAGT'
-    assert p['length'] == 17 and p['gc'] == 52.9 and 48 < p['tm'] < 56, p['tm']
+    assert p['length'] == 17 and p['gc'] == 52.9 and p['tm'] == 48, p['tm']   # as OligoCalc gives it
+    assert 'OligoCalc' in p['tm_method']
     assert ana.post('/api/primers', json={'name': 'bad', 'sequence': 'ACGTXQ'}).status_code == 400
     assert ana.post('/api/primers', json={'name': '', 'sequence': 'ACGT'}).status_code == 400
     deg = _ok(ana.post('/api/primers', json={'name': 'degenerate', 'sequence': 'GAYTGGCARAARTTYGG'}), 201)['record']
@@ -62,8 +70,10 @@ def test_primers_with_their_tm_and_sequence_search(as_user):
 def test_tm_calculation():
     from app import oligo
     # Values as published nearest-neighbour calculators give them (50 mM Na+, 250 nM).
-    assert abs(oligo.tm('GTAAAACGACGGCCAGT') - 52.5) < 2
-    assert abs(oligo.tm('ATGGTGAGCAAGGGCGAGGAG') - 62.5) < 2.5
+    # OligoCalc 3.19's nearest-neighbour Tm at its defaults (50 nM primer, 50 mM Na+), as oligocalc.eu shows it.
+    assert oligo.tm('GTAAAACGACGGCCAGT') == 48
+    assert oligo.tm('ATGGTGAGCAAGGGCGAGGAG') == 59
+    assert oligo.tm('ATGGCCCTTTCTGAAGGTATG') == 52 and oligo.tm('AGATACGCCAATGCACCAGC') == 55
     assert oligo.tm('ACGT') is None
     assert oligo.gc('GGCC') == 100.0 and oligo.gc('AATT') == 0.0
 
@@ -79,10 +89,56 @@ def test_a_lab_keeps_its_stocks_and_other_labs_do_not_see_them(as_user):
         assert zoe.put(path, json={'notes': 'x'}).status_code == 404
     assert _ok(zoe.get('/api/glycerol'))['glycerol'] == [] and _ok(zoe.get('/api/primers/sequences'))['primers'] == []
     assert _ok(zoe.get('/api/search?q=P1'))['results'] == []
-    # Zoe's lab has its own code and numbering; the admin sees both.
+    # Zoe's lab has its own code and numbering; the administrator, in no lab, sees neither.
     zg = _ok(zoe.post('/api/glycerol', json={'plasmid_name': 'pY'}), 201)['record']
     assert zg['code'] == 'OL-G-0001'
-    assert {x['code'] for x in _ok(boss.get('/api/glycerol'))['glycerol']} == {g['code'], zg['code']}
+    assert _ok(boss.get('/api/glycerol'))['glycerol'] == []
+
+
+def test_an_administrator_has_no_rights_beyond_their_own_labs(as_user, world):
+    """The suite's administrator manages accounts; here they are anyone, with only their own labs' stocks."""
+    import sqlite3
+    place = 'c3cd09ba9f18'
+    ana, zoe, boss = as_user('ana'), as_user('zoe'), as_user('boss')
+    mine = _ok(ana.post('/api/chemicals', json={'name': 'Ethanol', 'place_id': place}), 201)['record']
+    pr = _ok(ana.post('/api/primers', json={'name': 'P1', 'sequence': 'ACGTACGTACGTACGTAC'}), 201)['record']
+    theirs = _ok(zoe.post('/api/chemicals', json={'name': 'Methanol', 'place_id': place}), 201)['record']
+
+    def shut_out(who, rec):
+        path = f"/api/chemicals/{rec['code']}"
+        assert who.get(path).status_code == 404
+        assert who.put(path, json={'room': 'x'}).status_code == 404
+        assert who.delete(path).status_code == 404
+        assert who.post('/api/orders', json={'record': rec['code']}).status_code == 404
+
+    # In no lab: nothing of any lab, to list, find, open, change, delete, order or find at a place.
+    for rec in (mine, theirs):
+        shut_out(boss, rec)
+    assert _ok(boss.get('/api/chemicals'))['chemicals'] == [] and _ok(boss.get('/api/search?q=anol'))['results'] == []
+    assert _ok(boss.get('/api/primers/sequences'))['primers'] == []
+    assert _ok(boss.get(f'/api/places/{place}'))['records'] == []
+    assert boss.put('/api/lab', json={'code': 'BOSS', 'lab': 'Gardiner Lab'}).status_code == 400
+    own = _ok(boss.post('/api/chemicals', json={'name': 'Own'}), 201)['record']
+    assert own['lab'] == 'user:boss' and _codes(_ok(boss.get('/api/chemicals'))) == {own['code']}
+
+    # A member of Gardiner Lab: its stocks, as any member there, and still nothing of Other Lab's.
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO members VALUES ('boss', 1, 'member')")
+    conn.commit()
+    conn.close()
+    boss = as_user('boss')
+    assert _ok(boss.get(f"/api/chemicals/{mine['code']}"))['record']['name'] == 'Ethanol'
+    _ok(boss.put(f"/api/primers/{pr['code']}", json={'location': 'Box 9'}))
+    assert _codes(_ok(boss.get('/api/chemicals'))) == {mine['code']}
+    assert {r['code'] for r in _ok(boss.get(f'/api/places/{place}'))['records']} == {mine['code']}
+    shut_out(boss, theirs)
+    # A member, not the lead: the lab's code is not theirs to choose.
+    assert _ok(boss.get('/api/lab'))['can_change'] is False
+    assert boss.put('/api/lab', json={'code': 'BOSS'}).status_code == 403
+
+
+def _codes(payload, key='chemicals'):
+    return {r['code'] for r in payload[key]}
 
 
 def test_lab_code_follows_the_seed_bank_and_can_be_chosen_before_the_first_stock(as_user):
@@ -230,7 +286,8 @@ def test_chemicals_with_their_cas_number_and_safety_data_sheet(as_user):
     assert records.kind_of('gard-c-0001') == 'chemical'
     # Offered to the notebook's links.
     assert _ok(ana.get('/api/search?q=Ethanol'))['results'] == [
-        {'kind': 'chemical', 'code': 'GARD-C-0001', 'label': 'GARD-C-0001 Ethanol absolute (CAS 64-17-5)'}]
+        {'kind': 'chemical', 'code': 'GARD-C-0001', 'label': 'GARD-C-0001 Ethanol absolute (CAS 64-17-5)',
+             'disposal': ''}]
 
 
 def test_the_page_links_to_the_safety_registers(as_user):
@@ -369,7 +426,7 @@ def test_the_suite_is_offered_the_owner_labs_tab(world, as_user):
     """
     manifest = _ok(as_user('lead').get('/suite-manifest.json'))
     tab = next(t for t in manifest['tabs'] if t['id'] == 'stocks-elab-owners')
-    assert tab['section'] == 'admin' and 'admin' in tab['roles']
+    assert tab['section'] == 'admin' and 'lab_admin' in tab['roles'] and 'admin' not in tab['roles']
     assert tab['src'].endswith('/elab-owners?embed=1')
     page = as_user('lead').get('/elab-owners')
     assert page.status_code == 200
@@ -377,3 +434,159 @@ def test_the_suite_is_offered_the_owner_labs_tab(world, as_user):
     framed = as_user('lead').get('/elab-owners?embed=1')
     assert b'class="tt-bar"' not in framed.data, 'in a dashboard tab the suite provides the bar'
     assert b'modules.js' not in framed.data, 'and the tool switcher'
+
+
+def test_a_chemical_says_how_and_where_to_get_rid_of_it(as_user, world):
+    ana, zoe = as_user('ana'), as_user('zoe')
+    how = 'Halogenated organic waste: the yellow can in the fume hood of O.703. Never down the sink.'
+    made = _ok(ana.post('/api/chemicals', json={'name': 'Chloroform', 'cas': '67-66-3', 'disposal': how}), 201)['record']
+    assert made['disposal'] == how
+    assert _ok(ana.get(f"/api/chemicals/{made['code']}"))['record']['disposal'] == how
+    # Another bottle of the same substance, left empty, takes it; one with its own keeps that.
+    second = _ok(ana.post('/api/chemicals', json={'name': 'Chloroform, 1 L', 'cas': '67-66-3'}), 201)['record']
+    assert second['disposal'] == how
+    own = _ok(ana.post('/api/chemicals', json={'name': 'Chloroform HPLC', 'cas': '67-66-3', 'disposal': 'Return to supplier'}), 201)
+    assert own['record']['disposal'] == 'Return to supplier'
+    # Not from another lab's bottle, nor without a CAS number.
+    assert _ok(zoe.post('/api/chemicals', json={'name': 'Chloroform', 'cas': '67-66-3'}), 201)['record']['disposal'] == ''
+    assert _ok(ana.post('/api/chemicals', json={'name': 'Mystery'}), 201)['record']['disposal'] == ''
+    # Changed like any field; and sent along to the notebook's search.
+    _ok(ana.put(f"/api/chemicals/{made['code']}", json={'disposal': 'Chlorinated waste can, O.703'}))
+    found = {r['code']: r for r in _ok(ana.get('/api/search?q=Chloroform'))['results']}
+    assert found[made['code']]['disposal'] == 'Chlorinated waste can, O.703'
+    assert found[second['code']]['disposal'] == how
+
+
+def test_a_database_from_before_gets_the_disposal_column(world):
+    import sqlite3
+    from app import db
+    conn = sqlite3.connect(db.path())
+    conn.execute('ALTER TABLE chemicals DROP COLUMN disposal')
+    conn.commit()
+    conn.close()
+    db.initialize()
+    conn = sqlite3.connect(db.path())
+    assert 'disposal' in {r[1] for r in conn.execute('PRAGMA table_info(chemicals)')}
+
+
+def test_a_lab_admin_keeps_the_labs_disposal_routes(as_user, world):
+    from test_orders import _lab_admins
+    _lab_admins(world, 'lead')
+    ana, lead, zoe, olga, boss = (as_user(u) for u in ('ana', 'lead', 'zoe', 'olga', 'boss'))
+    assert _ok(ana.get('/api/disposal')) == {'lab': 'Gardiner Lab', 'routes': [], 'can_set': False}
+    # Only the lab's lab admin changes them (not an administrator as such).
+    assert ana.put('/api/disposal', json={'routes': ['Sink']}).status_code == 403
+    assert olga.put('/api/disposal', json={'lab': 'Gardiner Lab', 'routes': ['Sink']}).status_code == 400   # not her lab
+    kept = _ok(lead.put('/api/disposal', json={'routes': [
+        '  Halogenated organic   waste: yellow can, O.703 ', '', 'Non-halogenated solvents: white can',
+        'halogenated organic waste: yellow can, O.703']}))
+    assert kept['routes'] == ['Halogenated organic waste: yellow can, O.703', 'Non-halogenated solvents: white can']
+    assert kept['can_set'] is True
+    # The lab sees them on a chemical's form, in that order; another lab does not.
+    assert _ok(ana.get('/api/disposal'))['routes'] == kept['routes']
+    assert _ok(zoe.get('/api/disposal'))['routes'] == []
+    assert zoe.get('/api/disposal?lab=Gardiner Lab').status_code == 400
+    assert boss.get('/api/disposal?lab=Gardiner Lab').status_code == 400               # not his lab
+    assert boss.put('/api/disposal', json={'lab': 'Gardiner Lab', 'routes': ['Sink']}).status_code == 400
+    # A chemical keeps the words chosen, whatever happens to the list later.
+    made = _ok(ana.post('/api/chemicals', json={'name': 'DCM', 'disposal': kept['routes'][0]}), 201)['record']
+    _ok(lead.put('/api/disposal', json={'routes': ['Something else']}))
+    assert _ok(ana.get(f"/api/chemicals/{made['code']}"))['record']['disposal'] == kept['routes'][0]
+    assert lead.put('/api/disposal', json={'routes': 'not a list'}).status_code == 400
+    assert lead.put('/api/disposal', json={'routes': ['x' * 301]}).status_code == 400
+
+
+def _stocks_js():
+    from pathlib import Path
+    return Path('app/static/js/stocks.js').read_text(encoding='utf-8')
+
+
+def test_a_near_miss_in_the_tick_column_ticks_instead_of_opening_the_record():
+    """Only the 13px box ticked; anywhere else in its cell opened the record."""
+    js = _stocks_js()
+    start = js.index("document.addEventListener('click', (e) => {")
+    handler = js[start:js.index('}, true);', start)]
+    assert "closest?.('td.pick')" in handler, 'clicks in a tick cell must be caught'
+    assert 'e.stopPropagation()' in handler and 'box.click()' in handler
+    assert '}, true);' in js[start:start + 1200], 'capture phase, before the row opens the record'
+    assert "e.target.matches('input')" in handler, 'a click on the box itself is left alone'
+
+
+def test_a_search_that_finds_nothing_does_not_say_there_are_no_stocks():
+    """It said "Nothing here yet. New here?" for a search that simply matched nothing."""
+    js = _stocks_js()
+    start = js.index('listTable(kind, rows, q')
+    body = js[start:start + 2200]
+    assert 'if (!rows.length && q) {' in body, 'an empty search result must be told apart from an empty list'
+    branch = body[body.index('if (!rows.length && q) {'):]
+    branch = branch[:branch.index('if (!rows.length) {')]
+    assert '“${q}”' in branch and 'Clear the search' in branch
+    assert "'Nothing here yet.'" not in branch
+    assert "'plant material matches'" in branch, 'plant material is not a plural'
+
+
+def test_the_labels_button_says_what_turns_it_on():
+    assert "'Tick rows in the first column to print labels for them'" in _stocks_js()
+
+
+def test_each_rows_tick_box_names_its_row():
+    assert "'aria-label': `Choose ${code} for labels`" in _stocks_js()
+
+
+def test_the_order_buttons_say_they_are_actions():
+    """Beside the order's own state, "✓ Ordered" with no tooltip could be read as the state."""
+    js = _stocks_js()
+    actions = js[js.index('  orderActions(o) {'):]
+    actions = actions[:actions.index('\n  },\n')]
+    assert "title: 'Mark it ordered, once you have placed the order'" in actions
+    assert "title: 'Mark it received, once it has arrived'" in actions
+
+
+
+def test_an_empty_list_says_when_the_other_labs_stocks_are_only_hidden():
+    """
+    With the chair group's other labs not shown, a list can be empty only for want of asking: it said
+    "Nothing here yet" (or "No ... match") without a word about the stocks it was leaving out.
+    """
+    js = _stocks_js()
+    start = js.index('listTable(kind, rows, q')
+    body = js[start:start + 2200]
+    assert 'hidden = null' in body and 'hidden.count > 0' in body
+    assert "'Show them'" in body
+    # In both empty states: after a search, and in place of the guide for a lab starting out.
+    assert '“${q}”.`), hiddenHint,' in body
+    assert 'hiddenHint || el(' in body
+    # And the list is told how many it left out.
+    assert 'count: all.length - shown.length' in js
+
+
+def test_a_place_is_found_however_its_minus_and_degree_sign_are_typed(as_user):
+    """
+    "−80 °C freezer 1" is written with a minus sign and a degree sign a keyboard does not readily give.
+    Typed as "-80 °C freezer 1" -- with an ordinary hyphen -- it found nothing, here or on the Lab Map's
+    "Stocks kept here", which asks this search by the place's name. Nor did "-80 C" or "-80C".
+    """
+    ana = as_user('ana')
+    kept = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pCold', 'location': '\u221280 \u00b0C freezer 1 / box 3'}), 201)['record']
+    hyphened = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pWarm', 'location': '-20 freezer, 4 °C side'}), 201)['record']
+
+    def codes(q):
+        return [r['code'] for r in _ok(ana.get('/api/search', query_string={'q': q}))['results']]
+
+    for typed in ('\u221280 \u00b0C freezer 1', '-80 \u00b0C freezer 1', '-80 C freezer 1', '-80C freezer 1', '-80 c FREEZER 1'):
+        assert kept['code'] in codes(typed), typed
+    # And the other way round: written with a hyphen, found with a minus sign; with no degree sign written, found with one.
+    assert hyphened['code'] in codes('\u221220 freezer')
+    assert hyphened['code'] in codes('4C side')
+    # Still a search, not a match-everything: another freezer is not this one.
+    assert kept['code'] not in codes('-20 freezer')
+    # Listing one kind is the same search.
+    listed = _ok(ana.get('/api/glycerol', query_string={'q': '-80C freezer'}))['glycerol']
+    assert [r['code'] for r in listed] == [kept['code']]
+
+
+def test_a_primers_sequence_is_still_searched_as_dna():
+    """Folding is for words; a primer's sequence is DNA letters and is matched as written."""
+    from pathlib import Path
+    src = Path('app/records.py').read_text(encoding='utf-8')
+    assert ' OR sequence LIKE ?' in src and 'norm(sequence)' not in src

@@ -99,6 +99,9 @@ table.data tr.clickable:hover td { background: var(--tt-green-soft); }
 table.data tr.faded td { color: var(--muted); }
 table.data td.code { font-family: ui-monospace, monospace; white-space: nowrap; }
 table.data td.pick, table.data th:first-child { width: 2rem; }
+/* The whole tick cell ticks (see stocks.js), so it says so, and the box is a size you can hit. */
+table.data td.pick:has(input:not(:disabled)) { cursor: pointer; }
+table.data td.pick input[type=checkbox], table.data th.pick input[type=checkbox] { width: 1.05rem; height: 1.05rem; vertical-align: middle; cursor: pointer; }
 table.data tr.fit td.verdict { color: var(--tt-green-ink); }
 table.data tr.misfit td.verdict { color: var(--danger); }
 
@@ -285,3 +288,39 @@ body.embedded .owner-labs { padding-top: .4rem; }
 .own-label-buttons { display: flex; gap: .4rem; margin-top: .8rem; }
 .own-label-error:empty { display: none; }
 .own-label-error { margin-top: .5rem; color: #c0392b; }
+
+/* A chemical's disposal: the lab's routes to choose from, or words of one's own. */
+.disposal-field { display: flex; flex-direction: column; gap: .4rem; }
+.disposal-field select { max-width: 100%; }
+.description.disposal { white-space: pre-wrap; }
+
+/* Places on the Lab Map: a link that opens the map on the fridge or freezer, and sorting the lists by it. */
+.place-link { white-space: nowrap; text-decoration: none; }
+.place-link:hover { text-decoration: underline; }
+.place-field { display: flex; gap: .6rem; align-items: center; flex-wrap: wrap; }
+.place-field select { flex: 1 1 14rem; }
+.th-sort { border: 0; background: none; padding: 0; font: inherit; font-weight: inherit; color: inherit; cursor: pointer; white-space: nowrap; }
+.th-sort:hover { color: var(--tt-green-dark); }
+
+/* A sortable column header. The arrow is held in a fixed-width slot that is
+   always there, so the heading does not shift sideways when a column is first
+   sorted and the rows do not appear to jump. */
+table.data th.sortable { cursor: pointer; user-select: none; }
+table.data th.sortable:hover { background: var(--border, #ddd); }
+table.data th.sortable:focus-visible { outline: 2px solid var(--accent, #2b6b3f); outline-offset: -2px; }
+table.data th.sortable::after {
+  content: '\2195';            /* up-down: sortable, not yet sorted */
+  display: inline-block;
+  width: 1em;
+  margin-left: .3em;
+  opacity: .35;
+  font-weight: 400;
+}
+table.data th.sorted-up::after { content: '\2191'; opacity: 1; }
+table.data th.sorted-down::after { content: '\2193'; opacity: 1; }
+
+/* The signed-in person's own name in the "Added by" column. Marked rather than
+   coloured alone, so it still reads for anyone who cannot tell the colours
+   apart: that column exists to answer "which of these are mine". */
+td .by-me { font-weight: 600; }
+td .by-me::after { content: ' ·'; opacity: .5; }

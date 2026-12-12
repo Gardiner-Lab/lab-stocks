@@ -7,6 +7,10 @@ request, and stripped from what the browser sends). Administrators are marked
 in the suite's account directory (MoClo's users table); labs, and who leads
 them, are in the suite's own database. Both are read, never written.
 
+An administrator manages accounts and labs on the suite's dashboard, nothing
+more: here they are an ordinary account, with the rights of their lab role in
+the labs they are a member of and no others.
+
 Only run this behind the suite's proxy: reachable directly, anyone could set
 the header themselves.
 """
@@ -32,8 +36,7 @@ class Person:
 
     @property
     def role(self) -> str:
-        if self.is_admin:
-            return 'admin'
+        """Their role in their labs: 'lab_lead' if they lead one, else 'member' (an administrator too)."""
         return 'lab_lead' if self.lab_role == 'lab_lead' or any(m['role'] == 'lab_lead' for m in self.labs) \
             else 'member'
 
@@ -55,8 +58,8 @@ class Person:
         return {m['lab'].casefold() for m in self.labs if m.get('lab') and m.get('lab_admin')}
 
     def administers(self, lab: Optional[str]) -> bool:
-        """Handles this lab's orders: its lab admin, or an administrator."""
-        return self.is_admin or (bool(lab) and lab.casefold() in self.administered())
+        """Handles this lab's orders and settings: its lab admin (being an administrator is no part of it)."""
+        return bool(lab) and lab.casefold() in self.administered()
 
     def shares_lab(self, username: Optional[str]) -> bool:
         """In a lab together with this person."""
@@ -67,10 +70,10 @@ class Person:
         return bool(self.lab_names() & _names(membership(username)))
 
     def oversees(self, username: Optional[str]) -> bool:
-        """May act for this person: themselves, an admin, or a lead of a lab they are in."""
+        """May act for this person: themselves, or a lead of a lab they are in (not an administrator as such)."""
         if not username:
             return False
-        if username == self.username or self.is_admin:
+        if username == self.username:
             return True
         led = self.lab_names(led_only=True)
         return bool(led and led & _names(membership(username)))

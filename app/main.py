@@ -11,7 +11,7 @@ import os
 
 from flask import Flask, redirect, render_template, request
 
-APP_VERSION = '0.20.0'
+APP_VERSION = '0.29.0'
 SOFOS_URL = ('https://uusofos.itis.software/default.aspx#ViewID=BOInformationPortal_ListView'
              '&ObjectClassName=GROS.Module.ExtensionModules.Intranet.BOInformationPortal')
 CHEMWATCH_URL = 'https://jr.chemwatch.net/chemwatch.web/'
@@ -37,7 +37,7 @@ def create_app() -> Flask:
     from app.api import api
 
     app = Flask(__name__)
-    app.config['MAX_CONTENT_LENGTH'] = 64 * 1024 * 1024
+    app.config['MAX_CONTENT_LENGTH'] = 128 * 1024 * 1024
     db.initialize(os.environ.get('STOCKS_DATABASE_PATH', '/stocks/stocks.db'))
     app.register_blueprint(api, url_prefix='/api')
     # Copies the stocks to eLabJournal's inventory, when ELAB_URL and ELAB_TOKEN are set.
@@ -49,6 +49,8 @@ def create_app() -> Flask:
             'editor': os.environ.get('EDITOR_URL', '/editor').rstrip('/'),
             'notebook': os.environ.get('NOTEBOOK_URL', '/notebook').rstrip('/'),
             'seeds': os.environ.get('SEEDS_URL', '/seeds').rstrip('/'),
+            # The Lab Map: where each stock is, as a place on a floor plan. Empty: no map in this suite.
+            'map': os.environ.get('MAP_URL', '/map').rstrip('/'),
             'logout': os.environ.get('SUITE_LOGOUT_URL', '/account/logout'),
             # Where phones reach the suite, for the codes on labels; unset, the
             # address the label page was opened at.
@@ -77,7 +79,7 @@ def create_app() -> Flask:
             'tabs': [
                 {'id': 'stocks-elab-owners', 'title': "eLab owners' labs", 'icon': '\U0001f9ea',
                  'glyph': 'stocks', 'section': 'admin',
-                 'roles': ['admin', 'lab_admin', 'lab_lead'],
+                 'roles': ['lab_admin', 'lab_lead'],
                  # The suite frames this path as given, so it carries the prefix Lab Stocks is served at.
                  'src': f'{request.script_root}/elab-owners?embed=1'},
             ],

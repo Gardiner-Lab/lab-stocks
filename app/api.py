@@ -6,7 +6,7 @@ from urllib.parse import quote
 
 from flask import Blueprint, Response, jsonify, request
 
-from app import attachments, chairs, elab, oligo, orders, people, records, shares, sources, viewer
+from app import attachments, chairs, disposal, elab, oligo, orders, people, records, shares, sources, viewer
 from app.db import connect
 
 api = Blueprint('api', __name__)
@@ -56,6 +56,19 @@ def me(person):
                                'categories': orders.CATEGORIES, 'status': orders.STATUS}})
 
 
+@api.get('/disposal')
+@signed_in
+def get_disposal(person):
+    """The lab's disposal routes, offered on a chemical's form; can_set for its lab admin."""
+    return jsonify(disposal.routes(person, request.args.get('lab')))
+
+
+@api.put('/disposal')
+@signed_in
+def put_disposal(person):
+    return jsonify(disposal.set_routes(person, _body().get('lab'), _body().get('routes')))
+
+
 @api.get('/lab')
 @signed_in
 def get_lab(person):
@@ -72,6 +85,13 @@ def put_lab(person):
 @signed_in
 def search(person):
     return jsonify({'results': records.search(person, request.args.get('q', ''))})
+
+
+@api.get('/places/<place_id>')
+@signed_in
+def at_place(person, place_id):
+    """The stocks kept at a place on the Lab Map (its id there): the map shows them on clicking it."""
+    return jsonify({'records': records.at_place(person, place_id)})
 
 
 @api.get('/primers/sequences')
@@ -124,7 +144,7 @@ def delete_share(person, share_id):
 @api.put('/shares/chair')
 @signed_in
 def put_chair_share(person):
-    """Turn a chair group's share-everything on or off (administrators only)."""
+    """Turn a chair group's share-everything on or off (a lab admin of one of the group's labs)."""
     data = _body()
     return jsonify(shares.set_chair(person, data.get('lab'), bool(data.get('on')), bool(data.get('can_edit'))))
 
@@ -141,6 +161,8 @@ def elab_status(person):
 
 def _elab_lab(person) -> str:
     lab = records.lab_of(person, _body().get('lab') or request.args.get('lab'), strict=True)
+    if chairs.in_demo(person):
+        raise records.Forbidden('The demo does not bring stocks over from eLab')
     if not person.administers(lab):
         raise records.Forbidden("Only the lab's lab admin connects its stocks to eLab")
     return lab
@@ -198,6 +220,8 @@ def elab_add_location(person):
 
 def _elab_admin_lab(person) -> str:
     lab = records.lab_of(person, _body().get('lab') or request.args.get('lab'), strict=True)
+    if chairs.in_demo(person):
+        raise records.Forbidden('The demo does not bring stocks over from eLab')
     if not person.administers(lab):
         raise records.Forbidden("Only the lab's lab admin brings stocks over from eLab")
     return lab
@@ -425,11 +449,11 @@ def send_to_elab_again(person, collection, ident):
 
 
 def _seed_lot(person, code: str) -> dict:
-    """A seed lot of the Seed Bank (read only), of one of this person's labs (an administrator: any)."""
+    """A seed lot of the Seed Bank (read only), of one of this person's labs."""
     lot = elab.seed_lot(code)
     if lot is None:
         raise records.NotFound('No such seed lot')
-    if not person.is_admin and lot['lab'].casefold() not in {n.casefold() for n in records.labs_of(person)}:
+    if lot['lab'].casefold() not in {n.casefold() for n in records.labs_of(person)}:
         raise records.Forbidden("Only the lot's lab sees it in eLab")
     return lot
 

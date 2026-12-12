@@ -5,6 +5,156 @@ and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
 
+## [0.29.0] - 2026-12-11
+### Changed
+- **The suite's administrator gets no extra rights in Lab Stocks.** The administrator account is there
+  to manage accounts and labs on the dashboard, nothing more. Here an administrator is an ordinary
+  account: they see and change the stocks of the labs they are a member of, with the rights of their
+  role there, and whatever another lab has shared with them; no other lab's stocks, orders, disposal
+  routes, shares, labels or eLab settings. An administrator in no lab sees only their own.
+- **What only an administrator could do is now the lab admin's.** Turning on *share everything* for a
+  chair group is done by a lab admin of one of the group's labs. The lab's disposal routes, its orders,
+  its eLab connection and the eLab owners' labs were already the lab admin's; an administrator no longer
+  does them as well. A lab's code is chosen by its lead only.
+- **Sharing a lab's stocks is for its lead or lab admin**: the step where an administrator in no lab
+  chose which lab to share for is gone.
+
+## [0.28.0] - 2026-12-08
+
+### Changed
+- **A primer's Tm is OligoCalc's nearest-neighbour Tm**, as the Sequence Editor now gives it by default
+  and as oligocalc.eu shows it: Sugimoto 1996 values, 50 nM primer, 50 mM Na⁺, no magnesium, whole
+  degrees. It was SantaLucia 1998 at 250 nM, a few degrees off both, so a primer saved from the editor
+  showed a different Tm here. The record says how its Tm was calculated. Worked out when shown, so every
+  primer already in stock shows the new value; nothing stored changes. A degenerate primer keeps the
+  salt-adjusted formula.
+- **Lab Stocks opens on the section this tab was last in** (primers, say), not glycerol stocks every time.
+  Kept for the tab while the suite's other pages are visited; a new tab starts on glycerol stocks.
+
+## [0.27.0] - 2026-12-04
+
+### Added
+- **Sort a listing by clicking its column headers.** Click to order by that column, click again to
+  reverse. The rows are reordered in the table already on screen, so nothing is refetched and the
+  ticks you have put in the first column stay where they are.
+
+  Ordering is natural, which is the whole point for codes: ADM-G-0001 before DEMO-G-0002 before
+  DEMO-G-0010, never DEMO-G-0010 before DEMO-G-0002. Numbers carry their units, so 9 °C sorts
+  before 55 °C and 7% before 100%. Dates are the case that needed care — these tables show
+  DD-MM-YYYY, which orders by day before year, so a date is turned back into YYYY-MM-DD before
+  comparing; without that, "the latest thing made" would have been quietly wrong.
+
+  Blank cells sort last whichever way round the column is. A column with no heading is left alone,
+  and so is Place, which already sorts by map, room and freezer — a better order than its text,
+  and two arrows in one header would be two promises.
+
+- **An "Added by" column on glycerol stocks and primers**, so you can find your own records among
+  a shared lab's. Your own name is marked, because the question this column answers is nearly
+  always "which of these are mine"; with the headers sortable, one click on it groups them
+  together. A record with no creator recorded shows a dash rather than an empty cell.
+
+## [0.26.2] - 2026-11-29
+
+### Fixed
+- **A search finds a stock however its place's minus and degree signs are typed.** A freezer is often
+  written "−80 °C freezer 1", with a minus sign and a degree sign a keyboard does not readily give;
+  searched as "-80 °C freezer 1", "-80 C" or "-80C" it found nothing that was kept there - here, nor
+  on the Lab Map's "Stocks kept here", which asks this search by the place's name. Searching now treats
+  every minus sign alike and ignores degree signs, spaces, accents and capitals. A primer's sequence is
+  still matched letter for letter.
+- A stock whose place is no longer on a map you can see says it may have been removed, as well as
+  being on another lab's map; the map says which, when its link is followed.
+
+## [0.26.1] - 2026-11-29
+
+### Fixed
+- **A near miss in a list's tick column ticks the row instead of opening it.** Only the 13px box
+  ticked; anywhere else in its cell opened the stock, so a slip while choosing rows for labels took
+  you out of the list. The whole cell ticks now, the box is a little larger, and a screen reader names
+  each box by its row.
+- **A search that finds nothing says so.** It said "Nothing here yet. New here?", as though the lab
+  had no stocks of the kind, and pointed at the guide for getting started. It now says nothing
+  matches what you searched for, and offers to clear the search.
+- **An empty list says when it is only empty because the other labs of the chair group are not
+  shown**, how many they keep, and offers to show them; the guide for a lab starting out gives way to
+  it.
+- **"Labels for selected" says why it cannot be used yet**, and with rows ticked how many labels it
+  will print. "✓ Ordered" and "Received" on an order say what they do, as the buttons beside them did.
+
+## [0.26.0] - 2026-11-23
+
+### Changed
+- **A file attached to a stock can be 50 MB, where it was 25 MB.** A photograph straight off a
+  microscope or a phone often passes 25 MB, and had to be shrunk before it would go on the stock.
+  One upload as a whole now carries 128 MB, so several such photos still go up together.
+
+## [0.25.0] - 2026-11-21
+
+### Changed
+- **A stock's place points at the smallest thing that holds it.** Lab Map can now map the inside of a
+  freezer or a shelving unit — its towers, racks, shelves and boxes — and those are offered in
+  <b>Place on the Lab Map</b> like any other. Because several towers each have a "Box 3", the picker now
+  groups places by the way down to them (<i>Second floor › −80 °C freezer 1 › Tower 3</i>) rather than by
+  the map alone, and the 📍 link says the same on hover. Clicking it opens the map on that box, and the
+  line above the map leads back out through the tower and the freezer to the floor — so someone who has
+  never opened that freezer can still find the tube. Sorting by place follows the same order.
+
+## [0.24.0] - 2026-11-20
+
+### Added
+- **Where a stock is, on the Lab Map.** Every kind (glycerol stocks, primers, chemicals, antibodies, plant
+  material) has a **Place on the Lab Map**, chosen from the fridges, freezers and cabinets on the lab's floor plan;
+  a box of tubes goes in one place together. The words of **Kept in** stay, for the box and position.
+- The lists have a **Place** column, which sorts them by map, room and fridge or freezer; a place there, or on a
+  stock's page, opens the map on it.
+- `GET /api/places/<id>`: the stocks kept at a place, that the person asking may see, for the map to list on
+  clicking it. Without a map in the suite (`MAP_URL` empty, or no places), none of this shows.
+
+## [0.23.0] - 2026-11-17
+
+### Added
+- **How and where to get rid of a chemical.** A chemical's form has a **Disposal** field (which waste
+  container, which room), shown on its page. A new bottle left without it takes it from another bottle of the
+  lab with the same CAS number. Lab Stocks' search sends it along, for the notebook's waste disposal box.
+- **The lab's disposal routes.** A lab admin keeps them with **Disposal routes…** on the Chemicals page, one per
+  line; a chemical's form offers them as a list, or words of one's own. A chemical keeps the words chosen when
+  the list changes later.
+
+## [0.22.0] - 2026-11-12
+
+### Added
+- **A glycerol stock without a plasmid.** **＋ Glycerol stock** now offers **Without a plasmid of the
+  library**, for an empty strain or a plasmid that is not in the Sequence Editor. What it holds can be said
+  in words, or left empty, and changed later; **Link a plasmid…** adds a plasmid afterwards. Its title and
+  label fall back to the strain. The help page already promised this; the page did not allow it.
+
+## [0.21.0] - 2026-11-08
+
+### Demo
+- **The teaching demo sees only the demo's.** Someone in the suite's demo no longer sees what a real lab shares with a demo lab or chair group, is offered only the demo's labs and chair group to share with, and cannot bring stocks over from eLab.
+
+## [0.20.2] - 2026-11-07
+
+### Fixed
+- **DYMO Connect still read the label spreadsheet as one column on some computers.** It splits a CSV
+  on the list separator in Windows' regional settings, which a browser cannot see (its own language
+  can differ), so the separator the labels page guessed could be the wrong one, and a file of commas
+  arrived as a single column. The download now also has **`labels-data.xlsx`**, an Excel workbook with
+  the same table: its columns are columns on any computer, and every cell is text, so codes keep
+  their leading zeros. The README says to import it. `labels-data.csv` is still there, with the
+  separator chosen on the labels page.
+
+## [0.20.1] - 2026-11-06
+
+### Fixed
+- **DYMO Connect read the whole spreadsheet as one column, and the separator was not the reason.**
+  `labels-data.csv` began with a byte-order mark, and with one DYMO Connect's Import data took every
+  row as a single cell whichever separator the file used - so a comma file and a semicolon file
+  failed the same way. The file is now written without it. Opening the file in Excel and saving it
+  again was the workaround, and dropping that mark is the only thing Excel changed in this data,
+  which is all plain text. The `labels-design.dymo` file keeps its own mark; that one DYMO Connect
+  has always read.
+
 ## [0.20.0] - 2026-11-05
 
 ### Added

@@ -132,24 +132,34 @@ def test_a_lab_shares_a_list_with_its_whole_chair_group(as_user, world):
     _ok(zoe.put(f"/api/primers/{primer['code']}", json={'location': 'Box 2'}))
 
 
-def test_a_whole_chair_group_can_share_everything_admins_only(as_user, world):
-    """An administrator turns on share-everything for a chair group: its labs may change each other's stocks."""
+def test_a_whole_chair_group_can_share_everything_lab_admins_only(as_user, world):
+    """A lab admin of one of its labs turns on share-everything for a chair group: its labs may change each other's stocks."""
+    import sqlite3
     _lab_admins(world, 'lead', 'olga')
     _chair_groups(world, l1='Plant Biology', l2='Plant Biology')
-    boss, lead, ana, zoe = (as_user(u) for u in ('boss', 'lead', 'ana', 'zoe'))
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO lab_members (username, lab_id, role, lab_admin, joined_at) VALUES ('lou', 1, 'lab_lead', 0, '3')")
+    conn.commit()
+    conn.close()
+    boss, lead, ana, zoe, lou = (as_user(u) for u in ('boss', 'lead', 'ana', 'zoe', 'lou'))
     chem = _ok(ana.post('/api/chemicals', json={'name': 'Ethanol'}), 201)['record']
 
-    # A lab lead cannot turn it on for the group.
-    assert lead.put('/api/shares/chair', json={'on': True, 'can_edit': True}).status_code == 403
+    # Not a member, nor a lab lead who is not lab admin, nor the suite's administrator.
+    assert ana.put('/api/shares/chair', json={'on': True, 'can_edit': True}).status_code == 403
+    assert lou.put('/api/shares/chair', json={'on': True, 'can_edit': True}).status_code == 403
+    assert _ok(lou.get('/api/shares'))['can_set_chair'] is False
+    assert boss.put('/api/shares/chair', json={'lab': 'Gardiner Lab', 'on': True, 'can_edit': True}).status_code == 403
+    assert boss.put('/api/shares/chair', json={'on': True, 'can_edit': True}).status_code == 403
 
-    # The administrator can, editable. Now Other Lab may change Gardiner Lab's chemical.
-    _ok(boss.put('/api/shares/chair', json={'lab': 'Gardiner Lab', 'on': True, 'can_edit': True}))
+    # The lab's lab admin can, editable. Now Other Lab may change Gardiner Lab's chemical.
+    assert _ok(lead.get('/api/shares'))['can_set_chair'] is True
+    _ok(lead.put('/api/shares/chair', json={'lab': 'Gardiner Lab', 'on': True, 'can_edit': True}))
     seen = {c['code']: c for c in _ok(zoe.get('/api/chemicals'))['chemicals']}
     assert seen[chem['code']]['mine']
     _ok(zoe.put(f"/api/chemicals/{chem['code']}", json={'room': 'Shared store'}))
 
     # Turned off again: back to the read-only chair-group view.
-    _ok(boss.put('/api/shares/chair', json={'lab': 'Gardiner Lab', 'on': False}))
+    _ok(lead.put('/api/shares/chair', json={'lab': 'Gardiner Lab', 'on': False}))
     seen = {c['code']: c for c in _ok(zoe.get('/api/chemicals'))['chemicals']}
     assert chem['code'] in seen and not seen[chem['code']]['mine']       # still seen (chair group), not changed
     assert zoe.put(f"/api/chemicals/{chem['code']}", json={'room': 'x'}).status_code == 403
@@ -215,8 +225,8 @@ def test_the_share_form_lists_the_other_labs_to_share_with(as_user, world):
     out = _ok(as_user('lead').get('/api/shares'))
     assert out['lab'] == 'Gardiner Lab' and 'Other Lab' in out['other_labs'] and 'Gardiner Lab' not in out['other_labs']
     assert out['kinds'] == ['glycerol', 'primer', 'chemical', 'antibody', 'material']
-    assert out['can_set_chair'] is False
-    assert _ok(as_user('boss').get('/api/shares?lab=Gardiner%20Lab'))['can_set_chair'] is True
+    assert out['can_set_chair'] is True                     # lead is the lab's lab admin
+    assert as_user('boss').get('/api/shares?lab=Gardiner%20Lab').status_code == 403
 
 
 def _third_lab_in_its_own_group(world, group='Microbiology', extra_lab=None):
@@ -285,12 +295,49 @@ def test_group_shares_cover_a_group_of_several_labs_and_stop_when_removed(as_use
     assert gil.get(f"/api/chemicals/{chem['code']}").status_code == 404
 
 
-def test_an_administrator_in_no_lab_chooses_the_lab_to_share_from(as_user, world):
-    """boss belongs to no lab: the form asks which, then shares on that lab's behalf."""
+def test_an_administrator_shares_no_lab_they_do_not_lead(as_user, world):
+    """boss, the suite's administrator, shares nothing: not in a lab, nor as a plain member of one."""
+    import sqlite3
     _lab_admins(world, 'lead', 'olga')
     boss, zoe, ana = (as_user(u) for u in ('boss', 'zoe', 'ana'))
-    asked = _ok(boss.get('/api/shares'))
-    assert asked['needs_lab'] and {'Gardiner Lab', 'Other Lab'} <= set(asked['labs'])
     chem = _ok(ana.post('/api/chemicals', json={'name': 'Ethanol'}), 201)['record']
-    _ok(boss.post('/api/shares', json={'lab': 'Gardiner Lab', 'kind': 'chemical', 'target': 'Other Lab'}))
+    for lab in ('Gardiner Lab', 'Other Lab'):
+        assert boss.get(f'/api/shares?lab={lab}').status_code == 403
+        assert boss.post('/api/shares', json={'lab': lab, 'kind': 'chemical', 'target': 'Far Lab'}).status_code == 403
+    assert boss.get('/api/shares').status_code == 403
+    _ok(lead_share := as_user('lead').post('/api/shares', json={'kind': 'chemical', 'target': 'Other Lab'}))
+    share_id = lead_share.get_json()['shares'][0]['id']
+    assert boss.delete(f'/api/shares/{share_id}?lab=Gardiner%20Lab').status_code == 403
     assert chem['code'] in _codes(_ok(zoe.get('/api/chemicals')), 'chemicals')
+    # A member of Gardiner Lab, not its lead: still not theirs to share.
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute("INSERT INTO lab_members (username, lab_id, role, lab_admin, joined_at) VALUES ('boss', 1, 'member', 0, '2')")
+    conn.commit()
+    conn.close()
+    assert as_user('boss').get('/api/shares?lab=Gardiner%20Lab').status_code == 403
+    assert as_user('boss').post('/api/shares', json={'kind': 'all', 'target': 'Other Lab'}).status_code == 403
+
+
+def test_the_demo_sees_only_the_demos(as_user, world):
+    """Other Lab as the teaching demo: what a real lab shares with it, it does not see."""
+    import sqlite3
+    _lab_admins(world, 'lead', 'olga')
+    _chair_groups(world, l1='Plant', l2='Demo Chair Group')
+    conn = sqlite3.connect(world['paths']['suite'])
+    conn.execute('CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT)')
+    conn.execute("INSERT INTO settings VALUES ('demo.chair_group', 'demo chair group')")
+    conn.commit()
+    conn.close()
+    lead, ana, zoe, olga = (as_user(u) for u in ('lead', 'ana', 'zoe', 'olga'))
+    chem = _ok(ana.post('/api/chemicals', json={'name': 'Ethanol'}), 201)['record']
+    _ok(lead.post('/api/shares', json={'kind': 'all', 'target_kind': 'lab', 'target': 'Other Lab'}))
+    _ok(lead.post('/api/shares', json={'kind': 'all', 'target_kind': 'group', 'target': 'demo chair group'}))
+    assert chem['code'] not in _codes(_ok(zoe.get('/api/chemicals')), 'chemicals')
+    assert zoe.get(f"/api/chemicals/{chem['code']}").status_code == 404
+    # Its own stocks it sees, and it is shown no real lab or chair group to share with.
+    own = _ok(zoe.post('/api/chemicals', json={'name': 'Demo buffer'}), 201)['record']
+    assert own['code'] in _codes(_ok(zoe.get('/api/chemicals')), 'chemicals')
+    form = _ok(olga.get('/api/shares'))
+    assert form['other_labs'] == [] and form['other_groups'] == []
+    assert olga.post('/api/shares', json={'kind': 'all', 'target_kind': 'lab', 'target': 'Gardiner Lab'}).status_code == 400
+    assert olga.get('/api/elab/import').status_code == 403

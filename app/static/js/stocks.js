@@ -169,7 +169,7 @@ function formModal({ title, intro, fields, submit, label = 'Save', wide = false 
 }
 
 /** Search-as-you-type list in a dialog; resolves with the item chosen, or null. */
-function picker({ title, placeholder, search, describe }) {
+function picker({ title, placeholder, search, describe, skip }) {
   return new Promise((resolve) => {
     let chosen = null;
     modal({
@@ -195,7 +195,9 @@ function picker({ title, placeholder, search, describe }) {
         setTimeout(() => input.focus(), 0);
         run();
       },
-      buttons: [{ label: 'Cancel', kind: 'secondary' }],
+      // skip: a way on without choosing, e.g. { label: 'Without a plasmid', value: { none: true } }.
+      buttons: [...(skip ? [{ label: skip.label, kind: 'secondary', onClick: () => { chosen = skip.value; } }] : []),
+        { label: 'Cancel', kind: 'secondary' }],
     });
   });
 }
@@ -210,6 +212,7 @@ function localTime(stamp) {
 
 /** A stored date (2026-10-30) as the lab writes it: 30-10-2026. Anything else as it is. */
 const euDate = (iso) => (/^\d{4}-\d\d-\d\d$/.test(String(iso || '')) ? String(iso).split('-').reverse().join('-') : (iso || ''));
+
 
 
 const today = () => new Date().toISOString().slice(0, 10);
@@ -238,6 +241,7 @@ const App = {
       this.meta = await api('GET', '/me');
       this.labPicker(this.meta.lab.labs);
       await this.loadLab();
+      await this.loadPlaces();
       this.showWaiting(this.meta.orders.waiting);
     } catch (err) {
       put(document.getElementById('main'), el('p', { class: 'empty' }, err.message));
@@ -279,8 +283,19 @@ const App = {
   },
 
   route() {
-    const hash = location.hash.slice(1) || 'glycerol';
+    // The page with no section asked for opens the one this tab was last in (primers, say), not glycerol
+    // stocks every time. sessionStorage is the tab's own, kept while the suite's other pages are visited.
+    const known = (s) => Boolean(SINGULAR[s]) || s === 'orders';
+    let hash = location.hash.slice(1);
+    if (!hash) {
+      let kept = null;
+      try { kept = sessionStorage.getItem('stocks.section'); } catch (e) { /* private window */ }
+      if (known(kept)) { history.replaceState(history.state, '', `#${kept}`); hash = kept; }
+    }
+    hash = hash || 'glycerol';
     const record = hash.match(/^(glycerol|primer|chemical|antibody|material)=(.+)$/);
+    const section = record ? PLURAL[record[1]] : hash;
+    if (known(section)) { try { sessionStorage.setItem('stocks.section', section); } catch (e) { /* not kept */ } }
     for (const tab of document.querySelectorAll('.view-tab')) {
       tab.classList.toggle('active', tab.dataset.view === (record ? PLURAL[record[1]] : hash));
     }
@@ -322,10 +337,9 @@ const App = {
     return line;
   },
 
-  /** Does this person share the chosen lab's stocks (its lead or lab admin, or an administrator)? */
+  /** Does this person share the chosen lab's stocks (its lead or lab admin; being an administrator is no part of it)? */
   canShareLab() {
     const lab = this.meta.lab.lab;
-    if (this.meta.person.is_admin) return true;
     if (lab.startsWith('user:')) return false;              // own stocks, no lab to share with
     return (this.meta.person.labs || []).some((m) => m.lab && m.lab.toLowerCase() === lab.toLowerCase()
       && (m.role === 'lab_lead' || m.lab_admin));
@@ -336,15 +350,9 @@ const App = {
     if (!this.canShareLab()) return null;
     const lab = this.meta.lab.lab;
     const line = el('p', { class: 'lab-code-line share-line' });
-    const own = !lab.startsWith('user:');                   // an administrator in no lab chooses one to share from
     const draw = async () => {
       let s;
-      try { s = await api('GET', `/shares${own ? `?lab=${encodeURIComponent(lab)}` : ''}`); } catch (e) { return; }
-      if (s.needs_lab) {
-        put(line, 'As an administrator you can share any lab\'s stocks. ',
-          el('button', { class: 'btn btn-secondary btn-sm', onclick: () => this.manageShares(null, draw) }, glyph('link'), ' Share stocks…'));
-        return;
-      }
+      try { s = await api('GET', `/shares?lab=${encodeURIComponent(lab)}`); } catch (e) { return; }
       const n = s.shares.length;
       const chairOn = s.chair_sharing && s.chair_sharing.on;
       put(line,
@@ -358,17 +366,10 @@ const App = {
     return line;
   },
 
-  /** The dialog for sharing a lab's lists, removing shares, and (for an admin) the chair-group-wide switch. */
+  /** The dialog for sharing a lab's lists, removing shares, and (for its lab admin) the chair-group-wide switch. */
   async manageShares(lab, after) {
     let s;
-    try { s = await api('GET', `/shares${lab && !lab.startsWith('user:') ? `?lab=${encodeURIComponent(lab)}` : ''}`); } catch (e) { toast(e.message, 'error'); return; }
-    if (s.needs_lab) {
-      // An administrator in no lab: which lab's stocks to share.
-      formModal({ title: 'Which lab?', label: 'Open', intro: 'Choose the lab whose stocks you are sharing.',
-        fields: [{ name: 'lab', label: 'Lab', type: 'select', options: s.labs }],
-        submit: async (v) => { this.manageShares(v.lab, after); } });
-      return;
-    }
+    try { s = await api('GET', `/shares?lab=${encodeURIComponent(lab)}`); } catch (e) { toast(e.message, 'error'); return; }
     const kindName = { glycerol: 'Glycerol stocks', primer: 'Primers', chemical: 'Chemicals',
       antibody: 'Antibodies', material: 'Plant material', all: 'Everything' };
     const targetName = (sh) => (sh.target_kind === 'chair' ? `your chair group${s.group ? ` (${s.group.name})` : ''}`
@@ -430,10 +431,10 @@ const App = {
               toast('Shared');
             } }, 'Share')),
 
-          // The whole chair group sharing everything: administrators only.
+          // The whole chair group sharing everything: a lab admin of one of its labs.
           s.group && s.can_set_chair ? el('div', { class: 'chair-share' },
             el('h3', {}, `Share everything across ${s.group.name}`),
-            el('p', { class: 'hint' }, 'Every lab of the chair group sees each other\'s stocks. As an administrator you can let them change each other\'s too.'),
+            el('p', { class: 'hint' }, 'Every lab of the chair group sees each other\'s stocks. As a lab admin in the group you can let them change each other\'s too: agree it with the other labs first.'),
             (() => {
               const on = s.chair_sharing.on;
               const canEdit = s.chair_sharing.can_edit;
@@ -653,6 +654,10 @@ const App = {
       onclick: () => this.orderPrimers(tickedPrimers(), draw) }, glyph('cart'), ' Add selected to order') : null;
     this.onSelection = () => {
       labelBtn.disabled = !this.selected.size;
+      // Disabled with nothing to say why, it read as broken rather than as waiting for a choice.
+      labelBtn.title = this.selected.size
+        ? `Print labels for the ${this.selected.size} chosen`
+        : 'Tick rows in the first column to print labels for them';
       labelBtn.replaceChildren(glyph('label'), ` Labels for selected${this.selected.size ? ` (${this.selected.size})` : ''}`);
       if (orderBtn) {
         const n = tickedPrimers().length;
@@ -679,8 +684,18 @@ const App = {
       this[`q_${kind}`] = query.value;
       const data = await api('GET', `/${PLURAL[kind]}?q=${encodeURIComponent(query.value)}`);
       // Own and deliberately shared stocks always show; a chair group's other stocks on request.
-      put(table, this.listTable(kind, data[PLURAL[kind]].filter((r) => r.mine || r.shared || wide)));
+      const all = data[PLURAL[kind]];
+      const shown = all.filter((r) => r.mine || r.shared || wide);
+      // What that leaves out, so an empty list can say it is only empty for want of asking.
+      const hidden = {
+        count: all.length - shown.length,
+        group: this.chair?.name,
+        show: () => { wideBox.checked = true; wideBox.dispatchEvent(new Event('change')); },
+      };
+      put(table, this.listTable(kind, shown,
+        query.value.trim(), () => { query.value = ''; draw(); query.focus(); }, hidden));
     };
+    this.redrawList = draw;
     let timer;
     query.addEventListener('input', () => { clearTimeout(timer); timer = setTimeout(draw, 250); });
     put(main,
@@ -690,7 +705,10 @@ const App = {
             chemical: () => this.editChemical(), antibody: () => this.editAntibody(), material: () => this.editMaterial() })[kind]() },
           { glycerol: '＋ Glycerol stock', primer: '＋ Primer', chemical: '＋ Chemical', antibody: '＋ Antibody', material: '＋ Tube' }[kind]),
           kind === 'material' ? el('button', { class: 'btn btn-primary', title: 'Many tubes at once: numbered, or a pasted list, and their places in a box',
-            onclick: () => this.boxOfTubes() }, glyph('box'), ' Box of tubes…') : null, orderBtn, labelBtn)),
+            onclick: () => this.boxOfTubes() }, glyph('box'), ' Box of tubes…') : null,
+          kind === 'chemical' && this.meta.orders.handles.length ? el('button', { class: 'btn btn-secondary',
+            title: 'The ways the lab gets rid of chemicals, offered as a list on each chemical’s form', onclick: () => this.editDisposalRoutes() },
+          glyph('hazard'), ' Disposal routes…') : null, orderBtn, labelBtn)),
       this.labCodeLine(),
       this.chairLine(),
       this.shareLine(),
@@ -708,8 +726,96 @@ const App = {
     query.focus();
   },
 
+  /* the Lab Map ------------------------------------------------------------------------
+   * Where a stock is kept, as a place on the lab's floor plan: a fridge, a freezer, a cabinet. The places
+   * come from the map (the ones this person can see); a stock keeps the place's id. Clicking a place
+   * opens the map on it. Without a map in the suite, none of this shows. */
+
+  places: [],
+  placeById: new Map(),
+
+  async loadPlaces() {
+    if (!ST.map) return;
+    try {
+      const res = await fetch(`${ST.map}/api/places?storage=1`, { credentials: 'same-origin', cache: 'no-store' });
+      if (!res.ok) return;
+      this.places = (await res.json()).places || [];
+      this.placeById = new Map(this.places.map((p) => [p.id, p]));
+    } catch (err) { /* no map in this suite */ }
+  },
+
+  hasMap() { return this.places.length > 0; },
+
+  /**
+   * The way down to a place, as the map nests them: the floor it is on, then each thing it is
+   * inside. "Second floor › −80 °C freezer 1 › Tower 3". Older maps have no nesting and give
+   * just the floor plan's name.
+   */
+  placeTrail(p) {
+    return [p.floor || p.map, ...(p.path || [])].filter(Boolean).join(' › ');
+  },
+
+  /**
+   * A link that opens the map on a stock's place — the deepest one it is in, a box rather than the
+   * freezer round it — so someone who does not know where that is can follow the way back out.
+   */
+  placeLink(id, long = false) {
+    if (!id) return null;
+    const p = this.placeById.get(id);
+    const trail = p ? this.placeTrail(p) : '';
+    const text = !p ? 'on the map' : long ? `${p.name} (${trail})` : [p.name, p.room].filter(Boolean).join(' · ');
+    return el('a', { class: 'place-link', href: `${ST.map}/#place=${encodeURIComponent(id)}`, target: window.top !== window ? '_top' : '_self',
+      title: p ? `Show it on the map: ${trail} › ${p.name}` : 'Show it on the Lab Map', onclick: (e) => e.stopPropagation() }, '📍 ', text);
+  },
+
+  /** Sorting by place: down the way to it, then by name; stocks with no place last. */
+  placeKey(r) {
+    const p = this.placeById.get(r.place_id);
+    return p ? `${this.placeTrail(p)}\u0001${p.room}\u0001${p.name}\u0001${p.id}` : '￿';
+  },
+
+  /** The form's place on the map: the map's places by map and room, or none. */
+  placeFields(rec) {
+    if (!this.hasMap() && !rec?.place_id) return [];
+    return [{ name: 'place_id', label: 'Place on the Lab Map', type: 'custom', build: () => {
+      // Grouped by the way down to them, so "Box 3" in one tower is not confused with
+      // "Box 3" in the next: each group is named for the thing they are all inside.
+      const groups = new Map();
+      for (const p of this.places) {
+        const key = (p.path || []).length ? this.placeTrail(p) : `${p.map} · ${p.room || 'no room'}`;
+        if (!groups.has(key)) groups.set(key, []);
+        groups.get(key).push(p);
+      }
+      const choice = el('select', { 'aria-label': 'Place on the Lab Map' },
+        el('option', { value: '' }, '— not on the map —'),
+        rec?.place_id && !this.placeById.has(rec.place_id)
+          // Not in the map's list for this person: on another lab's map, or taken off the map. Stocks
+          // cannot tell which, so it says both; the map says which when its link is followed.
+          ? el('option', { value: rec.place_id, selected: true }, '(not on a map you can see: removed, or another lab\'s)') : null,
+        [...groups].map(([key, list]) => el('optgroup', { label: key },
+          list.map((p) => el('option', { value: p.id, selected: rec?.place_id === p.id }, p.name)))));
+      return { node: el('div', { class: 'place-field' }, choice,
+        el('a', { href: `${ST.map}/`, target: '_blank', rel: 'noopener', class: 'hint' }, 'Open the map ↗')),
+      get: () => ({ place_id: choice.value }) };
+    }, hint: 'Where this is kept on the lab\'s map. Choose the smallest thing that holds it — the box or '
+             + 'tower inside the freezer, not just the freezer — and the link opens the map right there.' }];
+  },
+
+  sortByPlace: (() => { try { return localStorage.getItem('stocks.sortByPlace') === '1'; } catch (e) { return false; } })(),
+
+  placeHeader() {
+    return el('button', { class: 'th-sort', type: 'button', title: this.sortByPlace ? 'Back to newest first' : 'Sort by place: map, room, then fridge or freezer',
+      onclick: (e) => {
+        e.stopPropagation();
+        this.sortByPlace = !this.sortByPlace;
+        try { localStorage.setItem('stocks.sortByPlace', this.sortByPlace ? '1' : '0'); } catch (err) { /* no storage */ }
+        this.redrawList?.();
+      } }, 'Place ', this.sortByPlace ? '▲' : '⇅');
+  },
+
   pick(code) {
     return el('input', { type: 'checkbox', checked: this.selected.has(code), title: 'Choose for labels',
+      'aria-label': `Choose ${code} for labels`,
       onclick: (e) => e.stopPropagation(),
       onchange: (e) => { if (e.target.checked) this.selected.add(code); else this.selected.delete(code); this.onSelection?.(); } });
   },
@@ -743,7 +849,7 @@ const App = {
       el('thead', {}, el('tr', {}, head.map((h, i) => (i === 0 ? el('th', { class: 'pick' }, all) : el('th', {}, h))))),
       body);
     table.addEventListener('change', (e) => { if (e.target !== all && e.target.closest('td.pick')) all.sync(); });
-    return table;
+    return makeSortable(table);
   },
 
   /**
@@ -762,24 +868,55 @@ const App = {
     return el('span', { class: 'lab-tag', title: `${owner}'s, in your chair group: you see it, ${owner} changes it` }, owner);
   },
 
-  listTable(kind, rows) {
+  /**
+   * Who entered the record. Their own name is marked, because the question
+   * this column answers is nearly always "which of these are mine".
+   */
+  whoAdded(r) {
+    const who = r.created_by || '';
+    if (!who) return el('span', { class: 'hint', title: 'Not recorded' }, '—');
+    if (who === ST.person.username) return el('span', { class: 'by-me', title: 'You added this' }, who);
+    return who;
+  },
+
+  listTable(kind, rows, q = '', clearSearch = null, hidden = null) {
+    // An empty list may only be empty because the other labs of the chair group are not being shown:
+    // say so, and how many there are, with a way to show them.
+    const hiddenHint = !rows.length && hidden && hidden.count > 0
+      ? el('p', { class: 'hint' },
+        `${hidden.count} ${hidden.count === 1 ? 'is' : 'are'} kept by the other labs of ${hidden.group || 'your chair group'}, which are not shown. `,
+        el('button', { class: 'btn btn-secondary btn-sm', onclick: hidden.show }, 'Show them'))
+      : null;
+    if (!rows.length && q) {
+      // A search that matched nothing used to say "Nothing here yet. New here?", as though the lab had
+      // no stocks of the kind at all, and pointed at the guide for getting started.
+      const what = { glycerol: 'glycerol stocks match', primer: 'primers match', chemical: 'chemicals match',
+        antibody: 'antibodies match', material: 'plant material matches' }[kind] || 'stocks match';
+      return el('div', { class: 'empty' }, el('p', {}, `No ${what} “${q}”.`), hiddenHint,
+        clearSearch ? el('p', {}, el('button', { class: 'btn btn-secondary', onclick: clearSearch }, 'Clear the search')) : null);
+    }
     if (!rows.length) {
+      // With the other labs' stocks only hidden, this is not a lab starting out, so the guide for one
+      // gives way to saying where the stocks are.
       return el('div', { class: 'empty' }, el('p', {}, 'Nothing here yet.'),
-        el('p', { class: 'hint' }, 'New here? ', el('a', { href: url('/help') }, 'How to use Lab Stocks'),
+        hiddenHint || el('p', { class: 'hint' }, 'New here? ', el('a', { href: url('/help') }, 'How to use Lab Stocks'),
           ' — codes, boxes and places, labels, and the order list.'));
     }
-    const head = {
-      glycerol: ['', 'Code', 'Plasmid', 'Clone', 'Strain', 'Selection', 'Kept in', 'Made', 'Status'],
-      primer: ['', 'Code', 'Name', 'Sequence (5′→3′)', 'nt', 'Tm', 'Kept in', 'Status'],
+    let head = {
+      // 'Added by' on glycerol stocks and primers: with the headers sortable,
+      // one click groups a person's own records, which is the quickest way to
+      // find your own among a shared lab's.
+      glycerol: ['', 'Code', 'Plasmid', 'Clone', 'Strain', 'Selection', 'Kept in', 'Made', 'Status', 'Added by'],
+      primer: ['', 'Code', 'Name', 'Sequence (5′→3′)', 'nt', 'Tm', 'Kept in', 'Status', 'Added by'],
       chemical: ['', 'Code', 'Name', 'CAS number', 'Room', 'Size', 'SDS', 'Out'],
       antibody: ['', 'Code', 'Short code', 'Description', 'Type', 'Producer', 'Source animal', 'Product number', 'Notes about the use', 'Status'],
       material: ['', 'Code', 'Name', 'Tissue', 'Species / plant', 'Collected', 'Experiment', 'Kept in', 'Status'],
     }[kind];
-    const cells = {
+    let cells = {
       glycerol: (r) => [r.plasmid_name, r.clone, r.host, r.selection, r.location, euDate(r.made_on) || localTime(r.created_at).slice(0, 10),
-        r.source === 'sequencing' ? `${r.status} ✓` : r.status],
+        r.source === 'sequencing' ? `${r.status} ✓` : r.status, this.whoAdded(r)],
       primer: (r) => [r.name, el('span', { class: 'mono' }, r.mod5 ? el('span', { class: 'mod-tag' }, r.mod5) : null, r.sequence,
-        r.mod3 ? el('span', { class: 'mod-tag' }, r.mod3) : null), r.length, r.tm !== null ? `${r.tm} °C` : '', r.location, [r.status, this.onOrderMark(r)]],
+        r.mod3 ? el('span', { class: 'mod-tag' }, r.mod3) : null), r.length, r.tm !== null ? `${r.tm} °C` : '', r.location, [r.status, this.onOrderMark(r)], this.whoAdded(r)],
       chemical: (r) => [r.name, el('span', { class: 'mono' }, r.cas), r.room, r.size,
         r.has_sds ? el('span', { title: 'Has its safety data sheet' }, glyph('pdf')) : el('span', { class: 'hint', title: 'No safety data sheet yet' }, '—'),
         [r.status === 'discarded' || !r.mine ? r.status : this.outToggle(r), this.onOrderMark(r)]],
@@ -789,6 +926,14 @@ const App = {
         [euDate(r.collected_on), r.collected_by].filter(Boolean).join(' · '), r.experiment,
         r.elab_layer_path ? `${r.elab_layer_path.split(' / ').slice(-2).join(' / ')}${r.elab_position ? ` · ${r.elab_position}` : ''}` : r.location, r.status],
     }[kind];
+    if (this.hasMap()) {
+      head = [...head, this.placeHeader()];
+      const plain = cells;
+      cells = (r) => [...plain(r), this.placeLink(r.place_id) || ''];
+      if (this.sortByPlace) {
+        rows = [...rows].sort((a, b) => this.placeKey(a).localeCompare(this.placeKey(b)) || a.code.localeCompare(b.code, undefined, { numeric: true }));
+      }
+    }
     return this.pickTable(head, rows.map((r) => r.code),
       el('tbody', {}, rows.map((r) => el('tr', { class: `clickable ${r.status !== 'in stock' ? 'faded' : ''}`, onclick: () => { location.hash = `${kind}=${r.code}`; } },
         el('td', { class: 'pick' }, this.pick(r.code)),
@@ -873,12 +1018,19 @@ const App = {
 
   section(title, ...content) { return el('section', { class: 'section' }, el('h2', {}, title), content); },
 
+  /** What a stock not linked to the editor's library holds, in words (a linked one is named as the editor has it). */
+  heldField(rec) {
+    return { name: 'plasmid_name', label: 'What it holds', value: rec?.plasmid_name,
+      placeholder: 'e.g. pSoup, or empty GV3101 — or leave empty' };
+  },
+
   glycerolFields(rec) {
     return [
       { name: 'clone', label: 'Clone', value: rec?.clone, placeholder: 'e.g. 4, B2' },
       { name: 'host', label: 'Strain', value: rec?.host, list: 'hosts', placeholder: 'e.g. DH5α, GV3101' },
       { name: 'selection', label: 'Selection', value: rec?.selection, placeholder: 'e.g. kanamycin 50 µg/mL' },
       { name: 'location', label: 'Kept in', value: rec?.location, placeholder: 'e.g. −80 °C freezer 1 / box 3 / B4' },
+      ...this.placeFields(rec),
       { name: 'elab_storage', label: 'Storage location (eLab)', type: 'custom', build: () => this.storagePicker(rec) },
       { name: 'made_on', label: 'Made on', type: 'date', value: rec?.made_on || today() },
       { name: 'status', label: 'Status', type: 'select', options: this.meta.status, value: rec?.status || 'in stock' },
@@ -901,8 +1053,8 @@ const App = {
   },
 
   /** Choose a plasmid from the Sequence Editor's library (the ones this person may open). */
-  pickPlasmid(title = 'Which plasmid is in it?') {
-    return picker({ title, placeholder: 'Search the Sequence Editor\'s library',
+  pickPlasmid(title = 'Which plasmid is in it?', skip = null) {
+    return picker({ title, skip, placeholder: 'Search the Sequence Editor\'s library',
       search: async (q) => (await api('GET', `/plasmids?q=${encodeURIComponent(q)}`)).plasmids,
       describe: (p) => [el('b', { text: p.name }), el('span', { class: 'hint' }, ` · ${p.length.toLocaleString()} bp${p.owner ? ` · ${p.owner}` : ''}${p.confirmed ? ' · ✓ sequenced' : ''}`)] });
   },
@@ -919,15 +1071,21 @@ const App = {
   },
 
   async newGlycerol() {
-    const plasmid = await this.pickPlasmid();
+    const plasmid = await this.pickPlasmid('Which plasmid is in it?',
+      { label: 'Without a plasmid of the library', value: { none: true } });
     if (!plasmid) return;
+    // Not every stock holds a plasmid of the editor's library: an empty strain, or a plasmid kept elsewhere.
+    const none = plasmid.none;
     formModal({
-      title: `Glycerol stock of ${plasmid.name}`,
-      intro: 'Usually made for you on confirming a plasmid by sequencing in the Sequence Editor; add one here for stocks made otherwise.',
-      fields: this.glycerolFields(null),
+      title: none ? 'New glycerol stock' : `Glycerol stock of ${plasmid.name}`,
+      intro: none
+        ? 'Not linked to a plasmid in the Sequence Editor. Say what it holds, if anything; you can link a plasmid later.'
+        : 'Usually made for you on confirming a plasmid by sequencing in the Sequence Editor; add one here for stocks made otherwise.',
+      fields: [...(none ? [this.heldField(null)] : []), ...this.glycerolFields(null)],
       wide: true,
       submit: async (v) => {
-        const { record } = await api('POST', '/glycerol', { ...v, plasmid_id: plasmid.id, plasmid_name: plasmid.name, lab: this.chosenLab });
+        const { record } = await api('POST', '/glycerol', none ? { ...v, lab: this.chosenLab }
+          : { ...v, plasmid_id: plasmid.id, plasmid_name: plasmid.name, lab: this.chosenLab });
         location.hash = `glycerol=${record.code}`;
         toast(`Made ${record.code}`, 'success');
       },
@@ -941,12 +1099,12 @@ const App = {
     const plasmidFact = open
       ? el('a', { href: editorOpen(rec.plasmid_id), target: '_blank', rel: 'noopener', title: 'Open in the Sequence Editor' }, glyph('plasmid'), ` ${linked.name || rec.plasmid_name}`)
       : el('span', {}, rec.plasmid_name || '—', ' ', el('span', { class: 'hint warn-text' }, {
-        unlinked: '(not linked to a plasmid in the editor)',
+        unlinked: rec.plasmid_name ? '(not linked to a plasmid in the editor)' : '(no plasmid linked)',
         missing: '(no longer in the Sequence Editor\'s library)',
         other_lab: `(${linked.owner || 'someone'}'s, in another lab, and not public)`,
       }[linked.state] || ''));
     return el('div', {},
-      this.head(rec, (linked.name || rec.plasmid_name) + (rec.clone ? ` clone ${rec.clone}` : ''),
+      this.head(rec, (linked.name || rec.plasmid_name || rec.host || 'Glycerol stock') + (rec.clone ? ` clone ${rec.clone}` : ''),
         [rec.status, rec.host, rec.location && `kept in ${rec.location}`].filter(Boolean).join(' · '), [
           open ? el('a', { class: 'btn btn-primary', href: editorOpen(rec.plasmid_id), target: '_blank', rel: 'noopener',
             title: 'Open the plasmid in this stock in the Sequence Editor' }, glyph('plasmid'), ' Open in the Sequence Editor') : null,
@@ -957,14 +1115,14 @@ const App = {
             title: open ? 'Link this stock to another plasmid of the editor\'s library' : 'Link this stock to its plasmid in the editor\'s library' },
           glyph('plasmid'), open ? ' Change plasmid…' : ' Link a plasmid…'),
           el('button', { class: 'btn btn-secondary', onclick: () => formModal({
-            title: `Edit ${rec.code}`, fields: this.glycerolFields(rec), wide: true,
+            title: `Edit ${rec.code}`, fields: [...(rec.plasmid_id ? [] : [this.heldField(rec)]), ...this.glycerolFields(rec)], wide: true,
             submit: async (v) => { await api('PUT', `/glycerol/${rec.code}`, v); this.reload(); },
           }) }, '✎ Edit')]),
       this.facts([
         ['Plasmid', plasmidFact],
         ['Sequencing', open ? el('a', { href: `${ST.editor}/sequencing?sequence=${encodeURIComponent(rec.plasmid_id)}`, target: '_blank', rel: 'noopener' },
           rec.source === 'sequencing' ? '✓ confirmed by sequencing: see the reads' : 'see the reads') : null],
-        ['Clone', rec.clone], ['Strain', rec.host], ['Selection', rec.selection], ['Kept in', rec.location],
+        ['Clone', rec.clone], ['Strain', rec.host], ['Selection', rec.selection], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],
         ['In eLab\'s storage', rec.elab_layer_path ? `${rec.elab_layer_path}${rec.elab_position ? `, place ${rec.elab_position}` : ''}` : null],
         ['Made on', euDate(rec.made_on)], ['Status', rec.status], ['Made by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`],
         ['Owner in eLab', rec.elab_owner && rec.elab_owner !== rec.created_by ? rec.elab_owner : null]]),
@@ -1112,6 +1270,7 @@ const App = {
       { name: 'collected_by', label: 'Collected by', value: rec ? rec.collected_by : ST.person.username },
       { name: 'experiment', label: 'Experiment', value: rec?.experiment, placeholder: 'e.g. scent time course, day 3' },
       { name: 'location', label: 'Kept in', value: rec?.location, placeholder: 'e.g. −80 °C freezer 1 / box 3' },
+      ...this.placeFields(rec),
       ...(many ? [] : [{ name: 'elab_storage', label: 'Storage location (eLab)', type: 'custom', build: () => this.storagePicker(rec) },
         { name: 'status', label: 'Status', type: 'select', options: this.meta.status, value: rec?.status || 'in stock' }]),
       { name: 'notes', label: 'Notes', type: 'textarea', value: rec?.notes },
@@ -1137,7 +1296,7 @@ const App = {
         el('button', { class: 'btn btn-secondary', onclick: () => this.editMaterial(rec) }, '✎ Edit')]),
       this.facts([['Name on the tube', rec.name], ['Tissue', rec.tissue], ['Species', rec.species], ['From plant', rec.from_plant],
         ['Description', rec.description], ['Collected', [euDate(rec.collected_on), rec.collected_by && `by ${rec.collected_by}`].filter(Boolean).join(' ')],
-        ['Experiment', rec.experiment], ['Kept in', rec.location],
+        ['Experiment', rec.experiment], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],
         ['In eLab\'s storage', rec.elab_layer_path ? `${rec.elab_layer_path}${rec.elab_position ? `, place ${rec.elab_position}` : ''}` : null],
         ['Status', rec.status], ['Added by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`],
         ['Owner in eLab', rec.elab_owner && rec.elab_owner !== rec.created_by ? rec.elab_owner : null]]),
@@ -1398,6 +1557,7 @@ const App = {
         { name: 'ordered_on', label: 'Ordered on', type: 'date', value: rec?.ordered_on },
         { name: 'concentration', label: 'Concentration', value: rec?.concentration, placeholder: 'e.g. 100 µM stock' },
         { name: 'location', label: 'Kept in', value: rec?.location, placeholder: 'e.g. Primer box 2 / C5' },
+        ...this.placeFields(rec),
         { name: 'status', label: 'Status', type: 'select', options: this.meta.status, value: rec?.status || 'in stock' },
         { name: 'notes', label: 'Notes', type: 'textarea', value: rec?.notes },
       ],
@@ -1440,25 +1600,82 @@ const App = {
             else toast('Copying is blocked here: select the sequence and copy it', 'error', 4000);
           } }, 'Copy')),
         el('div', { class: 'hint' }, 'Reverse complement: ', el('span', { class: 'mono' }, revcomp(rec.sequence)))),
-      this.facts([['Length', `${rec.length} nt`], ['GC', `${rec.gc}%`], ['Tm', rec.tm !== null ? `${rec.tm} °C (nearest neighbour, 50 mM Na⁺, 250 nM primer)` : null],
+      this.facts([['Length', `${rec.length} nt`], ['GC', `${rec.gc}%`], ['Tm', rec.tm !== null ? `${rec.tm} °C (${rec.tm_method})` : null],
         ['Direction', rec.direction], ['Target', rec.target], ['Purpose', rec.purpose],
         ['5′ modification', rec.mod5], ['3′ modification', rec.mod3], ['Other modifications', rec.modifications],
-        ['Supplier', rec.supplier], ['Ordered on', euDate(rec.ordered_on)], ['Concentration', rec.concentration], ['Kept in', rec.location],
+        ['Supplier', rec.supplier], ['Ordered on', euDate(rec.ordered_on)], ['Concentration', rec.concentration], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],
         ['Status', rec.status], ['Made by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`]]),
       rec.notes ? el('p', { class: 'description' }, rec.notes) : null);
   },
 
   /* chemicals ---------------------------------------------------------------------- */
 
-  editChemical(rec) {
+  /** A lab admin's list of the lab's ways of getting rid of chemicals: one per line. */
+  async editDisposalRoutes() {
+    const labs = this.meta.orders.handles;
+    let lab = labs.includes(this.chosenLab) ? this.chosenLab : labs[0];
+    let current;
+    try { current = await api('GET', `/disposal?lab=${encodeURIComponent(lab)}`); } catch (err) { toast(err.message, 'error'); return; }
+    formModal({
+      title: `Disposal routes${labs.length > 1 ? `: ${current.lab}` : ''}`,
+      intro: 'One per line: what kind of waste, and where it goes. People choose one of these on a chemical’s form '
+        + '(or type their own), and it shows on the chemical’s page and at the foot of a notebook page the chemical is '
+        + 'added to. Changing this list leaves what chemicals already say as it is.',
+      fields: [{ name: 'routes', label: 'Disposal routes', type: 'textarea', value: current.routes.join('\n'),
+        placeholder: 'Halogenated organic waste: the yellow can in the fume hood of O.703\n'
+          + 'Non-halogenated solvents: the white can, O.703\n'
+          + 'Heavy metals: collected by the waste service, ask the lab manager\n'
+          + 'Dilute, harmless: down the sink with plenty of water' }],
+      wide: true,
+      submit: async (v) => {
+        const res = await api('PUT', '/disposal', { lab: current.lab, routes: v.routes.split('\n') });
+        toast(`${res.routes.length} disposal route${res.routes.length === 1 ? '' : 's'} kept for ${res.lab}`, 'success');
+      },
+    });
+  },
+
+  /** The Disposal field of a chemical's form: the lab's routes to choose from, or words of one's own. */
+  disposalField(routes, value, canSet) {
+    const OTHER = '__other__';
+    const own = el('textarea', { rows: 2, placeholder: 'How and where to get rid of it, e.g. Halogenated organic waste: '
+      + 'the yellow can in the fume hood of O.703. Never down the sink.' });
+    own.value = value || '';
+    if (!routes.length) {
+      return { node: el('div', {}, own, el('span', { class: 'hint' }, canSet
+        ? 'Set the lab’s disposal routes with Disposal routes… on the Chemicals page, to choose from a list here.'
+        : 'Your lab admin can set the lab’s disposal routes, to choose from a list here.')),
+      get: () => ({ disposal: own.value.trim() }) };
+    }
+    const known = routes.includes(value);
+    const choice = el('select', { 'aria-label': 'Disposal route' },
+      el('option', { value: '', selected: !value }, '— not recorded —'),
+      routes.map((r) => el('option', { value: r, selected: r === value }, r)),
+      el('option', { value: OTHER, selected: !!value && !known }, 'Other: type it…'));
+    const show = () => { own.hidden = choice.value !== OTHER; };
+    choice.addEventListener('change', () => { show(); if (!own.hidden) own.focus(); });
+    if (known) own.value = '';
+    show();
+    return { node: el('div', { class: 'disposal-field' }, choice, own),
+      get: () => ({ disposal: choice.value === OTHER ? own.value.trim() : choice.value }) };
+  },
+
+  async editChemical(rec) {
+    const lab = rec?.lab || this.chosenLab;
+    let disposal = { routes: [], can_set: false };
+    try { disposal = await api('GET', `/disposal?lab=${encodeURIComponent(lab)}`); } catch { /* not one of theirs: words only */ }
     formModal({
       title: rec ? `Edit ${rec.code}` : 'New chemical',
       fields: [
         { name: 'name', label: 'Name', value: rec?.name, placeholder: 'e.g. Ethanol absolute, Kanamycin sulfate' },
         { name: 'cas', label: 'CAS number', value: rec?.cas, placeholder: 'e.g. 64-17-5', hint: 'The check digit is checked, to catch typing errors.' },
         { name: 'room', label: 'Room', value: rec?.room, placeholder: 'e.g. Kruyt O.703, flammables cabinet' },
+        ...this.placeFields(rec),
         { name: 'size', label: 'Size', value: rec?.size, placeholder: 'e.g. 500 mL, 25 g' },
         { name: 'status', label: 'Status', type: 'select', options: this.meta.chemical_status, value: rec?.status || 'in stock' },
+        { name: 'disposal', label: 'Disposal: how and where', type: 'custom',
+          build: () => this.disposalField(disposal.routes, rec?.disposal, disposal.can_set),
+          hint: 'Shown on its page, and at the foot of a notebook page it is added to. Left empty for a new bottle, it '
+            + 'is taken from another bottle of the lab with the same CAS number.' },
         { name: 'notes', label: 'Notes', type: 'textarea', value: rec?.notes },
       ],
       submit: async (v) => {
@@ -1511,8 +1728,13 @@ const App = {
         rec.status === 'discarded' ? null : this.outToggle(rec),
         el('button', { class: 'btn btn-secondary', onclick: () => this.editChemical(rec) }, '✎ Edit')]),
       this.facts([['Name', rec.name], ['CAS number', rec.cas ? el('span', {}, el('span', { class: 'mono' }, rec.cas), ' ', copyCas) : null],
-        ['Room', rec.room], ['Size', rec.size], ['Status', rec.status], ['Added by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`]]),
+        ['Room', rec.room], ['On the map', this.placeLink(rec.place_id, true)], ['Size', rec.size], ['Status', rec.status], ['Added by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`]]),
       rec.notes ? el('p', { class: 'description' }, rec.notes) : null,
+      this.section('Disposal',
+        rec.disposal ? el('p', { class: 'description disposal' }, rec.disposal)
+          : el('p', { class: 'hint' }, 'How and where to get rid of it is not recorded yet. ',
+            rec.mine ? el('a', { href: '#', onclick: (e) => { e.preventDefault(); this.editChemical(rec); } }, 'Add it') : 'Ask whoever added it.',
+            ' The safety data sheet (section 13) says how.')),
       this.section('Safety data sheet',
         el('div', { class: 'sds' },
           sds ? el('span', {}, el('a', { class: 'btn btn-primary', href: fileUrl(sds.id), target: '_blank', rel: 'noopener' }, glyph('pdf'), ' Open the SDS'),
@@ -1535,6 +1757,7 @@ const App = {
         { name: 'producer', label: 'Producer', value: rec?.producer, placeholder: 'e.g. Santa Cruz, Abcam, Agrisera' },
         { name: 'host', label: 'Source animal', value: rec?.host, placeholder: 'e.g. mouse, rabbit, goat' },
         { name: 'product_number', label: 'Product number', value: rec?.product_number, placeholder: 'e.g. sc-9996' },
+        ...this.placeFields(rec),
         { name: 'notes', label: 'Notes about the use', type: 'textarea', value: rec?.notes,
           placeholder: 'e.g. 1:5000 in 5% milk TBS-T for western blots; 1:200 for immunostaining' },
         { name: 'status', label: 'Status', type: 'select', options: this.meta.status, value: rec?.status || 'in stock' },
@@ -1554,6 +1777,7 @@ const App = {
           el('button', { class: 'btn btn-secondary', onclick: () => this.editAntibody(rec) }, '✎ Edit')]),
       this.facts([['Short code in lab', rec.short_code], ['Description', rec.description], ['Primary / secondary / other', kindLabel],
         ['Producer', rec.producer], ['Source animal', rec.host], ['Product number', rec.product_number ? el('span', { class: 'mono' }, rec.product_number) : null],
+        ['On the map', this.placeLink(rec.place_id, true)],
         ['Status', rec.status], ['Added by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`]]),
       rec.notes ? this.section('Notes about the use', el('p', { class: 'description' }, rec.notes)) : null);
   },
@@ -1682,8 +1906,10 @@ const App = {
       buttons: [{ label: 'Keep it', kind: 'secondary' }, { label: 'Cancel the order', kind: 'danger', onClick: () => this.setOrder(o, { status: 'cancelled' }, 'Cancelled') }],
     });
     const out = [];
-    if (o.can_handle && o.status === 'requested') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'ordered' }, `${o.item}: ordered`)) }, '✓ Ordered'));
-    if (o.can_handle && o.status === 'ordered') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'received' }, `${o.item}: received${o.record_code ? `; ${o.record_code} is in stock` : ''}`)) }, glyph('box'), ' Received'));
+    if (o.can_handle && o.status === 'requested') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'ordered' }, `${o.item}: ordered`)),
+      title: 'Mark it ordered, once you have placed the order' }, '✓ Ordered'));
+    if (o.can_handle && o.status === 'ordered') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'received' }, `${o.item}: received${o.record_code ? `; ${o.record_code} is in stock` : ''}`)),
+      title: 'Mark it received, once it has arrived' + (o.record_code ? `: ${o.record_code} is then back in stock` : '') }, glyph('box'), ' Received'));
     if ((o.can_handle && ['requested', 'ordered'].includes(o.status)) || (o.can_change && o.status === 'requested')) {
       out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Cancel', onclick: stop(cancel) }, '✕'));
     }
@@ -1815,5 +2041,21 @@ const App = {
       el('ul', { class: 'plain' }, rec.changes.map((c) => el('li', {}, el('span', { class: 'hint' }, `${localTime(c.changed_at)} · ${c.changed_by || '—'}: `), c.what))));
   },
 };
+
+/*
+ * A click in a row's tick column ticks the box there, instead of opening the record as clicking the
+ * row does. Only the 13px box used to tick, so a near miss while choosing rows for labels took you out
+ * of the list. Caught on the way down, so the row's own click never sees it; a click on the box
+ * itself, and a tick cell with no box in it, are left to behave as before.
+ */
+document.addEventListener('click', (e) => {
+  const cell = e.target.closest?.('td.pick');
+  if (!cell || e.target.matches('input')) return;
+  const box = cell.querySelector('input[type=checkbox]:not(:disabled)');
+  if (!box) return;
+  e.stopPropagation();
+  e.preventDefault();
+  box.click();
+}, true);
 
 document.addEventListener('DOMContentLoaded', () => App.init());

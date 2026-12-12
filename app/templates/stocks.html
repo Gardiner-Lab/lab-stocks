@@ -24,7 +24,7 @@
         <a href="{{ request.script_root }}/help">Help</a>
         <a href="{{ request.script_root }}/about">About</a>
     </nav>
-    <span class="tt-user">{{ person.username }}{% if person.lab %} · {{ person.lab }}{% endif %}{% if person.role == 'admin' %} · admin{% endif %}</span>
+    <span class="tt-user">{{ person.username }}{% if person.lab %} · {{ person.lab }}{% endif %}{% if person.is_admin %} · admin{% endif %}</span>
     <a class="tt-logout" href="{{ links.logout }}">Log out</a>
 </header>
 <main class="main" id="main"></main>
@@ -35,11 +35,13 @@
         editor: {{ links.editor | tojson }},
         notebook: {{ links.notebook | tojson }},
         seeds: {{ links.seeds | tojson }},
+        map: {{ links.map | tojson }},
         sofos: {{ links.sofos | tojson }},
         chemwatch: {{ links.chemwatch | tojson }},
         person: {{ person.to_dict() | tojson }},
     };
 </script>
+<script src="{{ request.script_root }}/static/js/sorting.js?v={{ version }}"></script>
 <script src="{{ request.script_root }}/static/js/stocks.js?v={{ version }}"></script>
 <script src="{{ request.script_root }}/static/trellis/modules.js?v={{ version }}" defer></script>
 </body>

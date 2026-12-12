@@ -2,8 +2,10 @@
 Glycerol stocks, primers, chemicals and antibodies: making, changing, finding them, and who sees what.
 
 A record belongs to the lab of whoever made it. Everyone in that lab sees and
-changes it; other labs do not see it at all; administrators see all. Every
-change is logged.
+changes it; other labs do not see it at all (unless their chair group or a share
+lets them). Being the suite's administrator gives no more: an administrator sees
+the records of the labs they are a member of, as anyone there. Every change is
+logged.
 
 Codes start with the lab's code (the same as in the Seed Bank, when the lab has
 one there), then G for a glycerol stock, O for an oligo (primer), C for a
@@ -18,7 +20,7 @@ import sqlite3
 from typing import Any, Dict, List, Optional
 
 from app import elab, oligo
-from app.db import connect
+from app.db import connect, fold
 from app.people import Person
 
 KINDS = {'glycerol': 'G', 'primer': 'O', 'chemical': 'C', 'antibody': 'A', 'material': 'M'}
@@ -81,8 +83,8 @@ def lab_of(person: Person, chosen: Optional[str] = None, strict: bool = False) -
 
 
 def leads(person: Person, lab: str) -> bool:
-    """Chooses this lab's code: its lead, an admin, or anyone for their own records without a lab."""
-    return person.is_admin or person.leads(lab) or lab.startswith('user:')
+    """Chooses this lab's code: its lead, or anyone for their own records without a lab."""
+    return person.leads(lab) or lab.startswith('user:')
 
 
 def _own(person: Person) -> set:
@@ -139,7 +141,7 @@ def sees(person: Person, kind: Optional[str] = None) -> set:
 
 
 def can_see(person: Person, row, kind: Optional[str] = None) -> bool:
-    return person.is_admin or (row['lab'] or '').casefold() in sees(person, kind)
+    return (row['lab'] or '').casefold() in sees(person, kind)
 
 
 def can_change(person: Person, row, kind: Optional[str] = None) -> bool:
@@ -147,8 +149,6 @@ def can_change(person: Person, row, kind: Optional[str] = None) -> bool:
     Their own lab's, or a lab's that shared this list and let them change it. A
     chair group's other labs see a stock but, without such a share, do not change it.
     """
-    if person.is_admin:
-        return True
     lab = (row['lab'] or '').casefold()
     if lab in _own(person):
         return True
@@ -265,7 +265,7 @@ def set_lab_code(person: Person, code: str, chosen: Optional[str] = None) -> dic
     if not LAB_CODE.fullmatch(code):
         raise ValueError('A lab code is 1 to 6 letters and digits, starting with a letter, e.g. GL')
     if not leads(person, lab):
-        raise Forbidden("Only the lab's lead or an administrator chooses the lab's code")
+        raise Forbidden("Only the lab's lead chooses the lab's code")
     with connect() as conn:
         if _has_records(conn, lab):
             raise ValueError('The lab already has stocks: its code is fixed, as codes on labels never change')
@@ -358,31 +358,32 @@ def detail(person: Person, kind: str, ident: str) -> dict:
 
 def list_records(person: Person, kind: str, q: str = '', plasmid: str = '', limit: int = 1000) -> List[dict]:
     q = (q or '').strip()
-    like = f'%{q}%'
+    # Folded both sides, so a minus sign, a degree sign or a space is not what tells two apart (db.fold).
+    like = f'%{fold(q)}%'
     with connect() as conn:
         if kind == 'chemical':
             sql = ("SELECT c.*, EXISTS (SELECT 1 FROM attachments a WHERE a.record_kind = 'chemical' AND "
                    'a.record_id = c.id AND a.caption = ? AND a.deleted_at IS NULL) AS has_sds FROM chemicals c '
-                   'WHERE c.deleted_at IS NULL AND (c.code LIKE ? OR c.name LIKE ? OR c.cas LIKE ? OR c.room LIKE ? '
-                   'OR c.size LIKE ? OR c.notes LIKE ?)')
+                   'WHERE c.deleted_at IS NULL AND (norm(c.code) LIKE ? OR norm(c.name) LIKE ? OR norm(c.cas) LIKE ? OR norm(c.room) LIKE ? '
+                   'OR norm(c.size) LIKE ? OR norm(c.notes) LIKE ?)')
             args = [SDS] + [like] * 6
             rows = conn.execute(sql + ' ORDER BY c.name COLLATE NOCASE, c.rowid', args).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'material':
-            sql = ('SELECT * FROM material WHERE deleted_at IS NULL AND (code LIKE ? OR name LIKE ? OR tissue LIKE ? '
-                   'OR species LIKE ? OR from_plant LIKE ? OR description LIKE ? OR experiment LIKE ? OR collected_by LIKE ? '
-                   'OR location LIKE ? OR elab_layer_path LIKE ? OR notes LIKE ?) ORDER BY created_at DESC, rowid DESC')
+            sql = ('SELECT * FROM material WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(name) LIKE ? OR norm(tissue) LIKE ? '
+                   'OR norm(species) LIKE ? OR norm(from_plant) LIKE ? OR norm(description) LIKE ? OR norm(experiment) LIKE ? OR norm(collected_by) LIKE ? '
+                   'OR norm(location) LIKE ? OR norm(elab_layer_path) LIKE ? OR norm(notes) LIKE ?) ORDER BY created_at DESC, rowid DESC')
             rows = conn.execute(sql, [like] * 11).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'antibody':
-            sql = ('SELECT * FROM antibodies WHERE deleted_at IS NULL AND (code LIKE ? OR short_code LIKE ? '
-                   'OR description LIKE ? OR type LIKE ? OR producer LIKE ? OR host LIKE ? OR product_number LIKE ? '
-                   "OR notes LIKE ?) ORDER BY short_code = '', short_code COLLATE NOCASE, description COLLATE NOCASE, rowid")
+            sql = ('SELECT * FROM antibodies WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(short_code) LIKE ? '
+                   'OR norm(description) LIKE ? OR norm(type) LIKE ? OR norm(producer) LIKE ? OR norm(host) LIKE ? OR norm(product_number) LIKE ? '
+                   "OR norm(notes) LIKE ?) ORDER BY short_code = '', short_code COLLATE NOCASE, description COLLATE NOCASE, rowid")
             rows = conn.execute(sql, [like] * 8).fetchall()
             return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
         if kind == 'glycerol':
-            sql = ('SELECT * FROM glycerol WHERE deleted_at IS NULL AND (code LIKE ? OR plasmid_name LIKE ? OR clone LIKE ? '
-                   'OR host LIKE ? OR selection LIKE ? OR location LIKE ? OR notes LIKE ?)')
+            sql = ('SELECT * FROM glycerol WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(plasmid_name) LIKE ? OR norm(clone) LIKE ? '
+                   'OR norm(host) LIKE ? OR norm(selection) LIKE ? OR norm(location) LIKE ? OR norm(notes) LIKE ?)')
             args: List[Any] = [like] * 7
             if plasmid:
                 sql += ' AND plasmid_id = ?'
@@ -391,31 +392,60 @@ def list_records(person: Person, kind: str, q: str = '', plasmid: str = '', limi
             # Letters of DNA alone, four or more: also a piece of a primer's sequence.
             seq = re.sub(r'\s', '', q.upper())
             by_sequence = len(seq) >= 4 and not set(seq) - oligo.IUPAC
-            sql = ('SELECT * FROM primers WHERE deleted_at IS NULL AND (code LIKE ? OR name LIKE ? OR target LIKE ? '
-                   'OR purpose LIKE ? OR location LIKE ? OR notes LIKE ? OR mod5 LIKE ? OR mod3 LIKE ? OR modifications LIKE ?'
+            sql = ('SELECT * FROM primers WHERE deleted_at IS NULL AND (norm(code) LIKE ? OR norm(name) LIKE ? OR norm(target) LIKE ? '
+                   'OR norm(purpose) LIKE ? OR norm(location) LIKE ? OR norm(notes) LIKE ? OR norm(mod5) LIKE ? OR norm(mod3) LIKE ? OR norm(modifications) LIKE ?'
                    + (' OR sequence LIKE ?' if by_sequence else '') + ')')
             args = [like] * 9 + ([f'%{seq}%'] if by_sequence else [])
         rows = conn.execute(sql + ' ORDER BY created_at DESC, rowid DESC', args).fetchall()
     return [_out(kind, r, person) for r in rows if can_see(person, r, kind)][:limit]
 
 
+def label(kind: str, r) -> str:
+    """A stock in a line: its code and what it is, as other tools list it."""
+    if kind == 'glycerol':
+        return f"{r['code']} {r['plasmid_name']}" + (f" clone {r['clone']}" if r['clone'] else '')
+    if kind == 'primer':
+        return f"{r['code']} {r['name']}"
+    if kind == 'chemical':
+        return f"{r['code']} {r['name']}" + (f" (CAS {r['cas']})" if r['cas'] else '')
+    if kind == 'antibody':
+        return f"{r['code']} " + ' '.join(filter(None, [r['short_code'], r['description'] if not r['short_code'] else '',
+                                                    f"({', '.join(filter(None, [r['type'], r['host']]))})"]))
+    detail = ', '.join(filter(None, [r['tissue'], r['species'] or r['from_plant']]))
+    return f"{r['code']} {r['name']}" + (f' ({detail})' if detail else '')
+
+
 def search(person: Person, q: str, limit: int = 20) -> List[dict]:
     """Glycerol stocks, primers, chemicals and antibodies by code or name, for links from elsewhere (the notebook)."""
     q = (q or '').strip()
-    found = [dict(kind='glycerol', code=r['code'], label=f"{r['code']} {r['plasmid_name']}"
-                  + (f" clone {r['clone']}" if r['clone'] else '')) for r in list_records(person, 'glycerol', q, limit=limit)]
-    found += [dict(kind='primer', code=r['code'], label=f"{r['code']} {r['name']}") for r in list_records(person, 'primer', q, limit=limit)]
-    found += [dict(kind='chemical', code=r['code'], label=f"{r['code']} {r['name']}" + (f" (CAS {r['cas']})" if r['cas'] else ''))
-              for r in list_records(person, 'chemical', q, limit=limit)]
-    found += [dict(kind='antibody', code=r['code'], label=f"{r['code']} " + ' '.join(
-                   filter(None, [r['short_code'], r['description'] if not r['short_code'] else '',
-                                 f"({', '.join(filter(None, [r['type'], r['host']]))})"])))
-              for r in list_records(person, 'antibody', q, limit=limit)]
-    found += [dict(kind='material', code=r['code'], label=f"{r['code']} {r['name']}"
-                   + (f" ({', '.join(filter(None, [r['tissue'], r['species'] or r['from_plant']]))})" if r['tissue'] or r['species'] or r['from_plant'] else ''))
-              for r in list_records(person, 'material', q, limit=limit)]
+    found = []
+    for kind in ('glycerol', 'primer', 'chemical', 'antibody', 'material'):
+        for r in list_records(person, kind, q, limit=limit):
+            item = dict(kind=kind, code=r['code'], label=label(kind, r))
+            if kind == 'chemical':
+                # A chemical brings how to get rid of it: the notebook lists that at the foot of the page it is added to.
+                item['disposal'] = r.get('disposal') or ''
+            found.append(item)
     exact = [f for f in found if f['code'].upper() == q.upper()]
     return (exact + [f for f in found if f not in exact])[:limit]
+
+
+def at_place(person: Person, place_id: str) -> List[dict]:
+    """
+    The stocks kept at a place on the Lab Map, of every kind, that this person may see: what the map
+    shows on clicking a freezer. Discarded and used-up ones too, marked so by their status.
+    """
+    place_id = _text(place_id, 40)
+    if not PLACE_ID.match(place_id):
+        return []
+    out = []
+    with connect() as conn:
+        for kind, table in TABLE.items():
+            rows = conn.execute(f'SELECT * FROM {table} WHERE place_id = ? AND deleted_at IS NULL ORDER BY code',
+                                (place_id,)).fetchall()
+            out += [{'kind': kind, 'code': r['code'], 'label': label(kind, r), 'status': r['status'], 'lab': r['lab']}
+                    for r in rows if can_see(person, r, kind)]
+    return out
 
 
 # --- changing --------------------------------------------------------------------
@@ -451,8 +481,7 @@ def _glycerol_fields(data: dict, partial: bool) -> Dict[str, Any]:
         if s not in STATUS:
             raise ValueError(f'status must be one of {", ".join(STATUS)}')
         out['status'] = s
-    if not partial and not (out['plasmid_id'] or out['plasmid_name']):
-        raise ValueError('Which plasmid is in this glycerol stock?')
+    # A plasmid is not required: an empty strain, or one whose plasmid is not in the editor's library.
     return out
 
 
@@ -505,7 +534,7 @@ def _chemical_fields(data: dict, partial: bool) -> Dict[str, Any]:
             raise ValueError('A chemical needs a name')
     if 'cas' in data or not partial:
         out['cas'] = cas_number(data.get('cas'))
-    for key, limit in (('room', 120), ('size', 60), ('notes', 5000)):
+    for key, limit in (('room', 120), ('size', 60), ('notes', 5000), ('disposal', 2000)):
         if key in data or not partial:
             out[key] = _text(data.get(key), limit)
     if 'status' in data or not partial:
@@ -565,8 +594,25 @@ def _material_fields(data: dict, partial: bool) -> Dict[str, Any]:
     return out
 
 
-FIELDS = {'glycerol': _glycerol_fields, 'primer': _primer_fields, 'chemical': _chemical_fields,
-          'antibody': _antibody_fields, 'material': _material_fields}
+PLACE_ID = re.compile(r'^[0-9a-f]{6,40}$')
+
+
+def _with_place(fields):
+    """Every kind's fields, and its place on the Lab Map: a place's id there, chosen from the map's list, or ''."""
+    def checked(data: dict, partial: bool) -> Dict[str, Any]:
+        out = fields(data, partial)
+        if 'place_id' in data or not partial:
+            v = _text(data.get('place_id'), 40)
+            if v and not PLACE_ID.match(v):
+                raise ValueError("Choose the place from the Lab Map's list")
+            out['place_id'] = v
+        return out
+    return checked
+
+
+FIELDS = {kind: _with_place(fn) for kind, fn in {
+    'glycerol': _glycerol_fields, 'primer': _primer_fields, 'chemical': _chemical_fields,
+    'antibody': _antibody_fields, 'material': _material_fields}.items()}
 
 
 MANY = 500                  # plant material made at once, at most: a few boxes of tubes
@@ -586,7 +632,7 @@ def create_material(person: Person, items: List[dict], shared: dict, lab: Option
     if len(items) > MANY:
         raise ValueError(f'At most {MANY} tubes at once')
     lab = lab_of(person, lab, strict=True)
-    rows = [_material_fields({**(shared or {}), **i}, partial=False) for i in items]
+    rows = [FIELDS['material']({**(shared or {}), **i}, partial=False) for i in items]
     made = []
     with connect() as conn:
         for n, fields in enumerate(rows):
@@ -632,6 +678,12 @@ def create_noting(person: Person, kind: str, data: dict, owner: Optional[str] = 
     lab = _any_lab(data.get('lab')) if any_lab else None
     lab = lab or lab_of(person, data.get('lab'), strict=not any_lab)
     with connect() as conn:
+        if kind == 'chemical' and not fields['disposal'] and fields['cas']:
+            # Another bottle of the same substance in the lab: how to get rid of it is the same.
+            same = conn.execute("SELECT disposal FROM chemicals WHERE lab = ? AND cas = ? AND disposal <> '' "
+                                'AND deleted_at IS NULL ORDER BY updated_at DESC LIMIT 1', (lab, fields['cas'])).fetchone()
+            if same:
+                fields['disposal'] = same['disposal']
         record_id = secrets.token_hex(12)
         code = _code(conn, kind, lab)
         by = person.username

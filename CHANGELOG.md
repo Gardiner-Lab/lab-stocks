@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.30.0] - 2026-12-12
 ### Changed
 - **The suite's icons in place of typed symbols.** Buttons and marks that showed ✕, ＋, ✎, ✓, ↗, ⬇,
   ↻, ↺ and arrows show Trellis Tools' drawn glyphs: close, add, edit, done, open in a new tab, download,

@@ -105,7 +105,7 @@ function modal({ title, build, buttons = [{ label: 'Close', kind: 'secondary' }]
   }, b.label)));
   backdrop.append(el('div', { class: `modal ${wide ? 'modal-wide' : ''}`, role: 'dialog' },
     el('div', { class: 'modal-head' }, el('span', { class: 'modal-title', text: title }),
-      el('button', { class: 'icon-btn', title: 'Close', onclick: close }, '✕')),
+      el('button', { class: 'icon-btn', title: 'Close', onclick: close }, glyph('close'))),
     body, foot));
   backdrop.addEventListener('mousedown', (e) => { if (e.target === backdrop) close(); });
   document.body.append(backdrop);
@@ -533,7 +533,7 @@ const App = {
       el('p', {}, `Lab Stocks adds the glycerol stocks and seed lots of ${where.replace(/^the stocks of /, '')} to eLab with a token, which you make there once.`),
       el('label', { class: 'field' }, el('span', {}, 'eLab address'), address),
       el('ol', { class: 'elab-howto' },
-        el('li', {}, button('Open eLabJournal ↗', () => window.open(address.value.trim() || current.default_url, '_blank', 'noopener'), 'secondary'),
+        el('li', {}, button([glyph('external'), ' Open eLabJournal'], () => window.open(address.value.trim() || current.default_url, '_blank', 'noopener'), 'secondary'),
           ' and sign in, in the eLab ', el('b', {}, 'group whose inventory should hold the stocks'), ' (a token works in the group it was made in).'),
         el('li', {}, 'Open ', el('b', {}, 'Apps & Connections'), ' (in your account menu at the top right).'),
         el('li', {}, 'On the ', el('b', {}, 'eLab Mobile App'), ' card, click ', el('b', {}, 'Manage Authentication'),
@@ -541,12 +541,12 @@ const App = {
         el('li', {}, 'Make a new token, named for example ', el('code', {}, 'Lab Stocks'), ', and copy it. It may be shown only once.')),
       el('p', { class: 'hint' }, 'The token adds and changes samples in eLab as you. You can take it back there at any time, under Manage Authentication.'),
       nav(current.connected ? button('Stop copying…', disconnect, 'danger') : null, el('span', { style: 'flex:1' }),
-        button('Cancel', close, 'secondary'), button('I have the token →', two)));
+        button('Cancel', close, 'secondary'), button(['I have the token ', glyph('arrow-right')], two)));
 
     const two = () => step(2, 'Paste the token',
       el('label', { class: 'field' }, el('span', {}, 'Token'), token),
       el('p', { class: 'hint' }, 'It is tried at once, and kept only in Lab Stocks (and its backups).'),
-      nav(button('← Back', one, 'secondary'), el('span', { style: 'flex:1' }), button('Check the token →', async () => {
+      nav(button([glyph('arrow-left'), ' Back'], one, 'secondary'), el('span', { style: 'flex:1' }), button(['Check the token ', glyph('arrow-right')], async () => {
         found = await api('POST', '/elab/check', { lab, url: address.value, token: token.value });
         toast('eLab accepted the token', 'success');
         three();
@@ -610,14 +610,14 @@ const App = {
           el('tbody', {}, ...rows.map((r) => r.row))),
         el('p', { class: 'hint' }, 'Copying goes one way: change glycerol stocks here and seed lots in the Seed Bank, and eLab follows. ',
           'What is used up, discarded or deleted is archived there; changes made in eLab are overwritten by the next change here.'),
-        nav(button('← Back', two, 'secondary'), el('span', { style: 'flex:1' }), button(current.connected ? 'Save' : 'Connect and copy', async () => {
+        nav(button([glyph('arrow-left'), ' Back'], two, 'secondary'), el('span', { style: 'flex:1' }), button(current.connected ? 'Save' : 'Connect and copy', async () => {
           const ticked = rows.filter((r) => r.tick.checked);
           const missing = ticked.find((r) => !r.select.value);
           if (missing) throw new Error('Choose the sample type for each thing ticked');
           const s = await api('PUT', '/elab', { lab, url: address.value, token: token.value, kinds: ticked.map((r) => r.kind),
             sample_types: Object.fromEntries(ticked.map((r) => [r.kind, r.names()])),
             defaults: Object.fromEntries(ticked.map((r) => [r.kind, Object.fromEntries(Object.entries(r.picks).map(([f, i]) => [f, i.value]))])) });
-          put(steps, el('h3', {}, '✓ Connected to eLabJournal'),
+          put(steps, el('h3', {}, glyph('check'), ' Connected to eLabJournal'),
             el('p', {}, `The first copy starts now: ${s.waiting} to send. The line above the list says how far it is; `,
               'anything eLab refuses is listed there with the reason.'),
             nav(el('span', { style: 'flex:1' }), button('Close', close)));
@@ -703,7 +703,7 @@ const App = {
         el('span', { class: 'actions' },
           el('button', { class: 'btn btn-primary', onclick: () => ({ glycerol: () => this.newGlycerol(), primer: () => this.editPrimer(),
             chemical: () => this.editChemical(), antibody: () => this.editAntibody(), material: () => this.editMaterial() })[kind]() },
-          { glycerol: '＋ Glycerol stock', primer: '＋ Primer', chemical: '＋ Chemical', antibody: '＋ Antibody', material: '＋ Tube' }[kind]),
+          glyph('add'), { glycerol: ' Glycerol stock', primer: ' Primer', chemical: ' Chemical', antibody: ' Antibody', material: ' Tube' }[kind]),
           kind === 'material' ? el('button', { class: 'btn btn-primary', title: 'Many tubes at once: numbered, or a pasted list, and their places in a box',
             onclick: () => this.boxOfTubes() }, glyph('box'), ' Box of tubes…') : null,
           kind === 'chemical' && this.meta.orders.handles.length ? el('button', { class: 'btn btn-secondary',
@@ -795,7 +795,7 @@ const App = {
         [...groups].map(([key, list]) => el('optgroup', { label: key },
           list.map((p) => el('option', { value: p.id, selected: rec?.place_id === p.id }, p.name)))));
       return { node: el('div', { class: 'place-field' }, choice,
-        el('a', { href: `${ST.map}/`, target: '_blank', rel: 'noopener', class: 'hint' }, 'Open the map ↗')),
+        el('a', { href: `${ST.map}/`, target: '_blank', rel: 'noopener', class: 'hint' }, 'Open the map ', glyph('external'))),
       get: () => ({ place_id: choice.value }) };
     }, hint: 'Where this is kept on the lab\'s map. Choose the smallest thing that holds it — the box or '
              + 'tower inside the freezer, not just the freezer — and the link opens the map right there.' }];
@@ -863,7 +863,7 @@ const App = {
     if (r.shared) {
       return el('span', { class: `lab-tag ${r.mine ? 'lab-tag-edit' : ''}`,
         title: r.mine ? `${owner}'s, shared with your lab to change` : `${owner}'s, shared with your lab to see` },
-      owner, r.mine ? ' ✎' : '');
+      owner, r.mine ? [' ', glyph('pencil')] : '');
     }
     return el('span', { class: 'lab-tag', title: `${owner}'s, in your chair group: you see it, ${owner} changes it` }, owner);
   },
@@ -914,7 +914,7 @@ const App = {
     }[kind];
     let cells = {
       glycerol: (r) => [r.plasmid_name, r.clone, r.host, r.selection, r.location, euDate(r.made_on) || localTime(r.created_at).slice(0, 10),
-        r.source === 'sequencing' ? `${r.status} ✓` : r.status, this.whoAdded(r)],
+        r.source === 'sequencing' ? [r.status, ' ', glyph('check')] : r.status, this.whoAdded(r)],
       primer: (r) => [r.name, el('span', { class: 'mono' }, r.mod5 ? el('span', { class: 'mod-tag' }, r.mod5) : null, r.sequence,
         r.mod3 ? el('span', { class: 'mod-tag' }, r.mod3) : null), r.length, r.tm !== null ? `${r.tm} °C` : '', r.location, [r.status, this.onOrderMark(r)], this.whoAdded(r)],
       chemical: (r) => [r.name, el('span', { class: 'mono' }, r.cas), r.room, r.size,
@@ -969,7 +969,7 @@ const App = {
   elabFact(rec) {
     const e = rec.elab;
     if (!e) return null;
-    const link = e.url ? el('a', { href: e.url, target: '_blank', rel: 'noopener', title: 'Open its sample in eLab' }, `sample ${e.sample_id} ↗`) : null;
+    const link = e.url ? el('a', { href: e.url, target: '_blank', rel: 'noopener', title: 'Open its sample in eLab' }, `sample ${e.sample_id} `, glyph('external')) : null;
     const again = e.state === 'archived in eLab' ? el('button', { class: 'btn btn-secondary btn-sm', style: 'margin-left:.5rem',
       title: 'If it was restored in eLab, it goes on following changes there; if not, a new sample is made',
       onclick: async () => {
@@ -980,7 +980,7 @@ const App = {
         } catch (err) { toast(err.message, 'error', 6000); }
       } }, 'Send to eLab again') : null;
     const said = {
-      sent: ['✓ sent', ''], waiting: ['waiting to be sent', ''], 'not sent': ['not in eLab yet', ''],
+      sent: [[glyph('check'), ' sent'], ''], waiting: ['waiting to be sent', ''], 'not sent': ['not in eLab yet', ''],
       failed: ['not sent', ` (${e.error || 'eLab refused it'})`], archived: ['archived there', ' (used up, discarded or deleted here)'],
       'archived in eLab': ['archived in eLab', ' (by someone there): no longer sent. Restore it there (open it, then Restore), or send it again'],
     }[e.state] || [e.state, ''];
@@ -1056,7 +1056,7 @@ const App = {
   pickPlasmid(title = 'Which plasmid is in it?', skip = null) {
     return picker({ title, skip, placeholder: 'Search the Sequence Editor\'s library',
       search: async (q) => (await api('GET', `/plasmids?q=${encodeURIComponent(q)}`)).plasmids,
-      describe: (p) => [el('b', { text: p.name }), el('span', { class: 'hint' }, ` · ${p.length.toLocaleString()} bp${p.owner ? ` · ${p.owner}` : ''}${p.confirmed ? ' · ✓ sequenced' : ''}`)] });
+      describe: (p) => [el('b', { text: p.name }), el('span', { class: 'hint' }, ` · ${p.length.toLocaleString()} bp${p.owner ? ` · ${p.owner}` : ''}`, p.confirmed ? [' · ', glyph('check'), ' sequenced'] : null)] });
   },
 
   /** Link a glycerol stock to the plasmid it holds, or to another one. */
@@ -1110,18 +1110,18 @@ const App = {
             title: 'Open the plasmid in this stock in the Sequence Editor' }, glyph('plasmid'), ' Open in the Sequence Editor') : null,
           rec.plasmid_id ? el('a', { class: 'btn btn-secondary', href: `${ST.seeds}/#tree=plasmid:${encodeURIComponent(rec.plasmid_id)}`,
             target: '_blank', rel: 'noopener', title: 'In the Seed Bank: the lines made with this plasmid, their seeds and plants, and the notebook pages about each' },
-          glyph('link'), ' Family tree ↗') : null,
+          glyph('link'), ' Family tree') : null,
           el('button', { class: `btn ${open ? 'btn-secondary' : 'btn-primary'}`, onclick: () => this.linkPlasmid(rec),
             title: open ? 'Link this stock to another plasmid of the editor\'s library' : 'Link this stock to its plasmid in the editor\'s library' },
           glyph('plasmid'), open ? ' Change plasmid…' : ' Link a plasmid…'),
           el('button', { class: 'btn btn-secondary', onclick: () => formModal({
             title: `Edit ${rec.code}`, fields: [...(rec.plasmid_id ? [] : [this.heldField(rec)]), ...this.glycerolFields(rec)], wide: true,
             submit: async (v) => { await api('PUT', `/glycerol/${rec.code}`, v); this.reload(); },
-          }) }, '✎ Edit')]),
+          }) }, glyph('pencil'), ' Edit')]),
       this.facts([
         ['Plasmid', plasmidFact],
         ['Sequencing', open ? el('a', { href: `${ST.editor}/sequencing?sequence=${encodeURIComponent(rec.plasmid_id)}`, target: '_blank', rel: 'noopener' },
-          rec.source === 'sequencing' ? '✓ confirmed by sequencing: see the reads' : 'see the reads') : null],
+          rec.source === 'sequencing' ? [glyph('check'), ' confirmed by sequencing: see the reads'] : 'see the reads') : null],
         ['Clone', rec.clone], ['Strain', rec.host], ['Selection', rec.selection], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],
         ['In eLab\'s storage', rec.elab_layer_path ? `${rec.elab_layer_path}${rec.elab_position ? `, place ${rec.elab_position}` : ''}` : null],
         ['Made on', euDate(rec.made_on)], ['Status', rec.status], ['Made by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`],
@@ -1224,11 +1224,11 @@ const App = {
       draw();
       put(node, filter, select, placeRow,
         el('div', { class: 'storage-actions' },
-          el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: openAdder }, '＋ New location under the one chosen…'),
+          el('button', { class: 'btn btn-secondary btn-sm', type: 'button', onclick: openAdder }, glyph('add'), ' New location under the one chosen…'),
           el('button', { class: 'btn btn-secondary btn-sm', type: 'button', title: 'Read eLab\'s storage again', onclick: async () => {
             ({ locations: places, kinds } = await api('GET', `/elab/locations?lab=${encodeURIComponent(lab)}&refresh=1`));
             draw();
-          } }, '↻')),
+          } }, glyph('refresh'))),
         adder);
     })();
 
@@ -1293,7 +1293,7 @@ const App = {
   materialView(rec) {
     return el('div', {},
       this.head(rec, rec.name, [rec.tissue, rec.species, rec.status].filter(Boolean).join(' · '), [
-        el('button', { class: 'btn btn-secondary', onclick: () => this.editMaterial(rec) }, '✎ Edit')]),
+        el('button', { class: 'btn btn-secondary', onclick: () => this.editMaterial(rec) }, glyph('pencil'), ' Edit')]),
       this.facts([['Name on the tube', rec.name], ['Tissue', rec.tissue], ['Species', rec.species], ['From plant', rec.from_plant],
         ['Description', rec.description], ['Collected', [euDate(rec.collected_on), rec.collected_by && `by ${rec.collected_by}`].filter(Boolean).join(' ')],
         ['Experiment', rec.experiment], ['Kept in', rec.location], ['On the map', this.placeLink(rec.place_id, true)],
@@ -1590,7 +1590,7 @@ const App = {
   primerView(rec) {
     return el('div', {},
       this.head(rec, rec.name, [rec.direction, rec.target, rec.status, rec.location && `kept in ${rec.location}`].filter(Boolean).join(' · '), [
-        el('button', { class: 'btn btn-secondary', onclick: () => this.editPrimer(rec) }, '✎ Edit')]),
+        el('button', { class: 'btn btn-secondary', onclick: () => this.editPrimer(rec) }, glyph('pencil'), ' Edit')]),
       el('div', { class: 'primer-seq' },
         el('div', {}, el('span', { class: 'hint' }, "5′ "), rec.mod5 ? el('span', { class: 'mod-tag', title: '5′ modification' }, rec.mod5) : null,
           el('span', { class: 'mono big' }, rec.sequence), rec.mod3 ? el('span', { class: 'mod-tag', title: '3′ modification' }, rec.mod3) : null,
@@ -1710,9 +1710,9 @@ const App = {
   safetyLinks(cas) {
     return el('span', { class: 'safety-links' },
       el('a', { class: 'btn btn-secondary btn-sm', href: ST.sofos, target: '_blank', rel: 'noopener',
-        title: 'Utrecht University\'s register of hazardous substances (SOFOS)' }, glyph('shield'), ' SOFOS ↗'),
+        title: 'Utrecht University\'s register of hazardous substances (SOFOS)' }, glyph('shield'), ' SOFOS'),
       el('a', { class: 'btn btn-secondary btn-sm', href: ST.chemwatch, target: '_blank', rel: 'noopener',
-        title: cas ? `Chemwatch: search it for CAS ${cas}` : 'Chemwatch' }, glyph('hazard'), ' Chemwatch ↗'));
+        title: cas ? `Chemwatch: search it for CAS ${cas}` : 'Chemwatch' }, glyph('hazard'), ' Chemwatch'));
   },
 
   chemicalView(rec) {
@@ -1726,7 +1726,7 @@ const App = {
     return el('div', {},
       this.head(rec, rec.name, [rec.cas && `CAS ${rec.cas}`, rec.size, rec.room && `in ${rec.room}`, rec.status].filter(Boolean).join(' · '), [
         rec.status === 'discarded' ? null : this.outToggle(rec),
-        el('button', { class: 'btn btn-secondary', onclick: () => this.editChemical(rec) }, '✎ Edit')]),
+        el('button', { class: 'btn btn-secondary', onclick: () => this.editChemical(rec) }, glyph('pencil'), ' Edit')]),
       this.facts([['Name', rec.name], ['CAS number', rec.cas ? el('span', {}, el('span', { class: 'mono' }, rec.cas), ' ', copyCas) : null],
         ['Room', rec.room], ['On the map', this.placeLink(rec.place_id, true)], ['Size', rec.size], ['Status', rec.status], ['Added by', `${rec.created_by || '—'} · ${localTime(rec.created_at)}`]]),
       rec.notes ? el('p', { class: 'description' }, rec.notes) : null,
@@ -1774,7 +1774,7 @@ const App = {
     return el('div', {},
       this.head(rec, rec.short_code || rec.description,
         [kindLabel && `${kindLabel} antibody`, rec.host && `raised in ${rec.host}`, rec.producer, rec.status].filter(Boolean).join(' · '), [
-          el('button', { class: 'btn btn-secondary', onclick: () => this.editAntibody(rec) }, '✎ Edit')]),
+          el('button', { class: 'btn btn-secondary', onclick: () => this.editAntibody(rec) }, glyph('pencil'), ' Edit')]),
       this.facts([['Short code in lab', rec.short_code], ['Description', rec.description], ['Primary / secondary / other', kindLabel],
         ['Producer', rec.producer], ['Source animal', rec.host], ['Product number', rec.product_number ? el('span', { class: 'mono' }, rec.product_number) : null],
         ['On the map', this.placeLink(rec.place_id, true)],
@@ -1907,13 +1907,13 @@ const App = {
     });
     const out = [];
     if (o.can_handle && o.status === 'requested') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'ordered' }, `${o.item}: ordered`)),
-      title: 'Mark it ordered, once you have placed the order' }, '✓ Ordered'));
+      title: 'Mark it ordered, once you have placed the order' }, glyph('check'), ' Ordered'));
     if (o.can_handle && o.status === 'ordered') out.push(el('button', { class: 'btn btn-primary btn-sm', onclick: stop(() => this.setOrder(o, { status: 'received' }, `${o.item}: received${o.record_code ? `; ${o.record_code} is in stock` : ''}`)),
       title: 'Mark it received, once it has arrived' + (o.record_code ? `: ${o.record_code} is then back in stock` : '') }, glyph('box'), ' Received'));
     if ((o.can_handle && ['requested', 'ordered'].includes(o.status)) || (o.can_change && o.status === 'requested')) {
-      out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Cancel', onclick: stop(cancel) }, '✕'));
+      out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Cancel', onclick: stop(cancel) }, glyph('close')));
     }
-    if (o.can_handle && ['received', 'cancelled'].includes(o.status)) out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Put it back on the list, to be ordered', onclick: stop(() => this.setOrder(o, { status: 'requested' }, 'Back on the list')) }, '↺'));
+    if (o.can_handle && ['received', 'cancelled'].includes(o.status)) out.push(el('button', { class: 'btn btn-secondary btn-sm', title: 'Put it back on the list, to be ordered', onclick: stop(() => this.setOrder(o, { status: 'requested' }, 'Back on the list')) }, glyph('undo')));
     return el('span', { class: 'row-actions' }, out);
   },
 
@@ -1925,7 +1925,7 @@ const App = {
         ['closed', 'Done: received or cancelled'], ['', 'All']].map(([v, t]) => el('option', { value: v, selected: (this.orderFilter ?? 'open') === v }, t)));
     const query = el('input', { type: 'search', class: 'list-search', value: this.q_orders || '',
       placeholder: 'Search by item, supplier, product number, who asked, or a stock\'s code' });
-    const sheet = el('a', { class: 'btn btn-secondary', title: 'The orders shown, as a spreadsheet: for filling in a supplier\'s order form' }, '⬇ Spreadsheet');
+    const sheet = el('a', { class: 'btn btn-secondary', title: 'The orders shown, as a spreadsheet: for filling in a supplier\'s order form' }, glyph('save'), ' Spreadsheet');
     const table = el('div', { class: 'list' });
     const draw = async () => {
       this.orderFilter = filter.value;
@@ -1942,11 +1942,11 @@ const App = {
     filter.addEventListener('change', draw);
     put(main,
       el('div', { class: 'page-head' }, el('h1', {}, glyph('cart'), ' Orders'),
-        el('span', { class: 'actions' }, el('button', { class: 'btn btn-primary', onclick: () => this.orderRequest() }, '＋ Order request'),
+        el('span', { class: 'actions' }, el('button', { class: 'btn btn-primary', onclick: () => this.orderRequest() }, glyph('add'), ' Order request'),
           handles.length ? sheet : null)),
       el('p', { class: 'hint' }, handles.length
-        ? `You order for ${handles.join(', ')}: these are the lab's requests, from the request form, Add to order on a chemical, primer or antibody, and chemicals switched to Out. Mark each ✓ Ordered when you have ordered it, and Received when it arrives; a stock that had run out is then back in stock. Orders of the other labs of your chair group are shown too, marked with their lab; their own lab admins order them.`
-        : 'Ask for what the lab needs with ＋ Order request, or Add to order on a chemical, primer or antibody; a chemical switched to Out is added by itself. Your lab admin orders it. These are the orders of your lab, and of the other labs of its chair group (marked with their lab), and how far each has got.'),
+        ? [`You order for ${handles.join(', ')}: these are the lab's requests, from the request form, Add to order on a chemical, primer or antibody, and chemicals switched to Out. Mark each `, glyph('check'), ' Ordered when you have ordered it, and Received when it arrives; a stock that had run out is then back in stock. Orders of the other labs of your chair group are shown too, marked with their lab; their own lab admins order them.']
+        : ['Ask for what the lab needs with ', glyph('add'), ' Order request, or Add to order on a chemical, primer or antibody; a chemical switched to Out is added by itself. Your lab admin orders it. These are the orders of your lab, and of the other labs of its chair group (marked with their lab), and how far each has got.']),
       el('div', { class: 'list-tools' }, filter, query), table);
     await draw();
   },
@@ -1964,7 +1964,7 @@ const App = {
           o.details ? el('div', { class: 'hint clip' }, o.details) : null,
           o.notes ? el('div', { class: 'hint clip', title: o.notes }, `“${o.notes}”`) : null),
         el('td', {}, o.category), el('td', {}, o.quantity),
-        el('td', {}, o.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: (e) => e.stopPropagation() }, `${o.supplier || 'link'} ↗`) : o.supplier),
+        el('td', {}, o.link ? el('a', { href: o.link, target: '_blank', rel: 'noopener noreferrer', onclick: (e) => e.stopPropagation() }, `${o.supplier || 'link'} `, glyph('external')) : o.supplier),
         el('td', {}, el('span', { class: 'mono' }, o.product_number)),
         el('td', {}, `${o.requested_by || '—'} · `, localTime(o.requested_at).slice(0, 10), o.auto ? el('span', { class: 'hint', title: 'Added on marking the chemical out' }, ' (out)') : null,
           this.meta.orders.handles.length > 1 && o.own_lab ? el('div', { class: 'hint' }, o.lab) : null),
@@ -1991,7 +1991,7 @@ const App = {
         el('div', { class: 'actions' }, this.orderActions(full)),
         el('details', { class: 'history' }, el('summary', {}, `History (${full.changes.length})`),
           el('ul', { class: 'plain' }, full.changes.map((c) => el('li', {}, el('span', { class: 'hint' }, `${localTime(c.changed_at)} · ${c.changed_by || '—'}: `), c.what))))),
-      buttons: full.can_change ? [{ label: 'Close', kind: 'secondary' }, { label: '✎ Edit', onClick: () => formModal({
+      buttons: full.can_change ? [{ label: 'Close', kind: 'secondary' }, { label: [glyph('pencil'), ' Edit'], onClick: () => formModal({
         title: `Edit order ${full.id}`, fields: this.orderFields(full),
         submit: async (v) => { await api('PUT', `/orders/${full.id}`, v); this.showOrders(); },
       }) }] : [{ label: 'Close', kind: 'secondary' }],

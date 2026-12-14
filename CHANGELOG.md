@@ -4,6 +4,8 @@ The format follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and the project uses [semantic versioning](https://semver.org/).
 
 ## [Unreleased]
+
+## [0.32.0] - 2026-12-14
 ### Added
 - **Mark up a PDF**: draw, highlight, point with arrows, frame and write on a PDF attached to a record, a
   page at a time, with the lab notebook's editor (Mark up beside the PDF). The marks are drawn into a copy of

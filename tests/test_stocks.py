@@ -590,3 +590,60 @@ def test_a_primers_sequence_is_still_searched_as_dna():
     from pathlib import Path
     src = Path('app/records.py').read_text(encoding='utf-8')
     assert ' OR sequence LIKE ?' in src and 'norm(sequence)' not in src
+
+
+def _two_page_pdf():
+    """A portrait page, cropped, and a page turned a quarter: the editor sees each as it is shown."""
+    from pypdf import PdfWriter
+    w = PdfWriter()
+    w.add_blank_page(width=300, height=400).cropbox.lower_left = (20, 30)
+    w.add_blank_page(width=300, height=400).rotate(90)
+    out = io.BytesIO()
+    w.write(out)
+    return out.getvalue()
+
+
+def _shown(pdf_bytes, index):
+    import pypdfium2 as pdfium
+    return pdfium.PdfDocument(pdf_bytes)[index].render(scale=1).to_pil().convert('RGB')
+
+
+def test_a_pdf_marked_up_gets_its_marks_drawn_into_a_copy_beside_it(as_user):
+    import json
+    ana, zoe = as_user('ana'), as_user('zoe')
+    g = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pGFP', 'clone': '2'}), 201)['record']
+    original = _two_page_pdf()
+    pdf = _ok(ana.post(f"/api/glycerol/{g['code']}/attachments", content_type='multipart/form-data',
+                       data={'file': [(io.BytesIO(original), 'sheet.pdf')]}), 201)['attachments'][0]
+
+    # The editor gets each page's size as shown (cropped; turned), and each page as a picture.
+    opened = _ok(ana.get(f"/api/attachments/{pdf['id']}/markup"))
+    assert opened == {'id': pdf['id'], 'source_id': pdf['id'], 'mime': 'application/pdf', 'marks': [],
+                      'pages': [{'w': 280, 'h': 370}, {'w': 400, 'h': 300}]}
+    picture = ana.get(f"/api/attachments/{pdf['id']}/pages/1")
+    assert picture.status_code == 200 and picture.mimetype == 'image/png'
+    assert ana.get(f"/api/attachments/{pdf['id']}/pages/2").status_code == 400
+
+    box = {'t': 'rect', 'c': '#ff0000', 'w': 4, 'p': [10, 10, 100, 60], 'pg': 1}
+    words = {'t': 'text', 'c': '#0000ff', 'w': 12, 'p': [40, 200], 's': 'lot 3: 5 µl', 'pg': 0}
+    marked = _ok(ana.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([box, words])}), 201)['attachment']
+    assert (marked['filename'], marked['source_id'], marked['mime']) == ('sheet (marked up).pdf', pdf['id'], 'application/pdf')
+    data = ana.get(f"/api/attachments/{marked['id']}").data
+    shown = _shown(data, 1)
+    assert shown.getpixel((10, 35)) == (255, 0, 0) and shown.getpixel((55, 35)) == (255, 255, 255)
+    assert ana.get(f"/api/attachments/{pdf['id']}").data == original
+    from pypdf import PdfReader
+    assert 'lot 3: 5 µl' in PdfReader(io.BytesIO(data)).pages[0].extract_text()
+
+    # Opened again: the original's pages with the marks to change; marked again, it replaces the first.
+    again = _ok(ana.get(f"/api/attachments/{marked['id']}/markup"))
+    assert again['source_id'] == pdf['id'] and [m['pg'] for m in again['marks']] == [1, 0]
+    second = _ok(ana.post(f"/api/attachments/{marked['id']}/markup", data={'marks': json.dumps([box])}), 201)['attachment']
+    listed = [a['id'] for a in _ok(ana.get(f"/api/glycerol/{g['code']}"))['record']['attachments']]
+    assert listed == [pdf['id'], second['id']]
+
+    # Only PDFs, only pages it has; another lab cannot see or mark it.
+    assert ana.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([{**box, 'pg': 2}])}).status_code == 400
+    assert zoe.get(f"/api/attachments/{pdf['id']}/markup").status_code == 404
+    assert zoe.get(f"/api/attachments/{pdf['id']}/pages/0").status_code == 404
+    assert zoe.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([box])}).status_code in (403, 404)

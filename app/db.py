@@ -411,6 +411,11 @@ def initialize(db_path: Optional[str] = None) -> None:
         # database from a read-only mount, where SQLite cannot open WAL.
         conn.execute('PRAGMA journal_mode = DELETE')
         conn.executescript(SCHEMA)
+        # A marked-up PDF: the file it is made from, and its marks to change again (attachments.py).
+        have = {r[1] for r in conn.execute('PRAGMA table_info(attachments)')}
+        for column in ('source_id', 'markup'):
+            if column not in have:
+                conn.execute(f'ALTER TABLE attachments ADD COLUMN {column} TEXT')
         if 'elab_name' not in {r['name'] for r in conn.execute('PRAGMA table_info(elab_links)')}:
             conn.execute('ALTER TABLE elab_links ADD COLUMN elab_name TEXT')
         have = {r['name'] for r in conn.execute('PRAGMA table_info(primers)')}

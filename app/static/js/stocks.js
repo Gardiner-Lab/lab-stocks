@@ -227,6 +227,13 @@ const FILE_ICONS = { pdf: 'pdf', word: 'doc', powerpoint: 'slides', excel: 'shee
 const fileUrl = (id, download = false) => url(`/api/attachments/${encodeURIComponent(id)}${download ? '?download' : ''}`);
 // Office and text files open in the browser (an office file as a PDF); the original still downloads.
 const viewUrl = (id) => url(`/api/attachments/${encodeURIComponent(id)}?view`);
+// For the PDF mark-up editor (markup.js, as in the lab notebook).
+const attachmentUrl = fileUrl;
+const newId = () => Math.random().toString(16).slice(2, 14);
+const store = {
+  get(key, fallback) { try { return JSON.parse(localStorage.getItem(`st:${key}`)) ?? fallback; } catch (e) { return fallback; } },
+  set(key, value) { try { localStorage.setItem(`st:${key}`, JSON.stringify(value)); } catch (e) { /* private window */ } },
+};
 const sizeLabel = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : `${Math.max(1, Math.round(n / 1024))} kB`);
 const editorOpen = (id) => `${ST.editor}/editor?open=${encodeURIComponent(id)}`;
 const COMPLEMENT = { A: 'T', T: 'A', G: 'C', C: 'G', R: 'Y', Y: 'R', S: 'S', W: 'W', K: 'M', M: 'K', B: 'V', V: 'B', D: 'H', H: 'D', N: 'N' };
@@ -2020,13 +2027,26 @@ const App = {
         el('span', { class: 'file-icon' }, glyph(FILE_ICONS[a.kind] || 'attach')), el('a', { href: a.view ? viewUrl(a.id) : fileUrl(a.id), target: '_blank', rel: 'noopener',
           title: a.view || a.preview ? 'Open it in a new tab' : 'Download, to open in its program' }, a.filename),
         el('span', { class: 'hint' }, ` ${sizeLabel(a.size)} · ${a.created_by || ''}`),
-        a.view || a.preview ? el('a', { class: 'hint', href: fileUrl(a.id, true) }, 'download') : null))) : null,
+        a.view || a.preview ? el('a', { class: 'hint', href: fileUrl(a.id, true) }, 'download') : null,
+        rec.mine && a.mime === 'application/pdf' ? el('button', { class: 'btn btn-secondary btn-sm', title: 'Mark up: draw and write on it (the PDF is kept as it is)', onclick: () => this.markUp(a) }, glyph('pencil'), ' Mark up') : null))) : null,
       rec.mine ? el('label', { class: 'btn btn-secondary btn-sm' }, glyph('attach'), ' Add photos or files…',
         el('input', { type: 'file', multiple: true, hidden: true, onchange: (e) => this.upload(rec, [...e.target.files]) })) : null);
     zone.addEventListener('dragover', (e) => { if (e.dataTransfer.types.includes('Files')) { e.preventDefault(); zone.classList.add('drop'); } });
     zone.addEventListener('dragleave', () => zone.classList.remove('drop'));
     zone.addEventListener('drop', (e) => { e.preventDefault(); zone.classList.remove('drop'); if (rec.mine) this.upload(rec, [...e.dataTransfer.files]); });
     return this.section(`Photos and files (${list.length})`, zone);
+  },
+
+  /** Mark up a PDF: draw and write on it; the marked-up copy is a new file beside it. */
+  markUp(a) {
+    Markup.open({
+      attachmentId: a.id,
+      onSaved: (att) => {
+        if (!att) return;
+        toast('Marked up. The original PDF is kept, beside the marked-up copy.', 'success', 5000);
+        this.reload();
+      },
+    });
   },
 
   mentions(rec) {

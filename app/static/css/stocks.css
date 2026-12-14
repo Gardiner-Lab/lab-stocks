@@ -324,3 +324,31 @@ table.data th.sorted-down::after { content: '\2193'; opacity: 1; }
    apart: that column exists to answer "which of these are mine". */
 td .by-me { font-weight: 600; }
 td .by-me::after { content: ' ·'; opacity: .5; }
+
+/* Marking up a PDF (static/js/markup.js, as in the lab notebook) */
+.markup-backdrop { position: fixed; inset: 0; z-index: 45; background: rgba(43, 38, 32, .97); display: flex; flex-direction: column; }
+.markup-bar { display: flex; flex-wrap: wrap; align-items: center; gap: .5rem; padding: .5rem .75rem; background: var(--card);
+    border-bottom: 1px solid var(--border); }
+.markup-group { display: inline-flex; gap: .15rem; padding-right: .5rem; border-right: 1px solid var(--border); }
+.markup-spacer { flex: 1; }
+.markup-note { white-space: nowrap; }
+.markup-btn { font: inherit; min-width: 2.1rem; height: 2.1rem; padding: 0 .45rem; border: 1px solid var(--border);
+    background: var(--card); border-radius: .4rem; cursor: pointer; color: var(--text); display: inline-flex;
+    align-items: center; justify-content: center; }
+.markup-btn:hover { background: var(--hover); }
+.markup-btn .tt-glyph { width: 1.3em; height: 1.3em; vertical-align: -.3em; }
+.markup-btn.on { border-color: var(--accent); box-shadow: 0 0 0 2px var(--accent); background: var(--accent-soft); }
+.markup-btn:disabled { opacity: .4; cursor: default; }
+.markup-page { white-space: nowrap; padding: 0 .4rem; align-self: center; min-width: 11.5em; text-align: center; font-variant-numeric: tabular-nums; }
+.markup-btn.swatch { min-width: 1.7rem; width: 1.7rem; height: 1.7rem; border-radius: 50%; border: 2px solid var(--tt-border); margin: .2rem; }
+.markup-btn.swatch.on { box-shadow: 0 0 0 3px var(--accent); }
+.size-dot { display: inline-block; border-radius: 50%; background: var(--text, var(--tt-text)); }
+.markup-stage { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; padding: 1rem; position: relative; overflow: auto; }
+.markup-canvas { max-width: 100%; max-height: 100%; touch-action: none; background: #fff; box-shadow: 0 4px 24px rgba(0, 0, 0, .5); cursor: crosshair; }
+.markup-canvas[data-tool="erase"] { cursor: cell; }
+.markup-canvas[data-tool="text"] { cursor: text; }
+.markup-text { position: absolute; z-index: 2; margin: 0; padding: .1rem .2rem; min-width: 8rem; background: rgba(255, 255, 255, .85);
+    border: 1px dashed var(--accent); border-radius: .2rem; font-weight: 600; font-family: system-ui, sans-serif; resize: none; overflow: hidden; }
+.markup-body { flex: 1; min-height: 0; display: flex; }
+.markup-side { width: 320px; flex: none; overflow: auto; background: var(--card); border-left: 1px solid var(--border); padding: .6rem; }
+.markup-side-head { font-weight: 700; margin-bottom: .4rem; }

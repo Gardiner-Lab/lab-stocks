@@ -685,6 +685,29 @@ def _viewed(found):
     return response
 
 
+@api.get('/attachments/<att_id>/markup')
+@signed_in
+def get_markup(person, att_id):
+    """A PDF's pages and marks, for the mark-up editor."""
+    return jsonify(attachments.marked(person, att_id))
+
+
+@api.get('/attachments/<att_id>/pages/<int:index>')
+@signed_in
+def markup_page(person, att_id, index):
+    """A page of a PDF, as a picture for the mark-up editor to draw on."""
+    response = Response(attachments.page_picture(person, att_id, index), mimetype='image/png')
+    response.headers['Cache-Control'] = 'private, max-age=86400'
+    return response
+
+
+@api.post('/attachments/<att_id>/markup')
+@signed_in
+def save_markup(person, att_id):
+    """Keep a PDF marked up: a copy with the marks drawn in."""
+    return jsonify({'attachment': attachments.mark_up(person, att_id, request.form.get('marks', '[]'))}), 201
+
+
 @api.delete('/attachments/<att_id>')
 @signed_in
 def remove_attachment(person, att_id):

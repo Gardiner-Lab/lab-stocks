@@ -1,5 +1,10 @@
 # Web framework
 Flask==3.0.3
 
+# Marking up PDFs: their pages drawn for the editor, the marks drawn into a copy
+pypdf==4.3.1
+pypdfium2==4.30.0
+Pillow==10.4.0
+
 # Testing
 pytest==8.3.4

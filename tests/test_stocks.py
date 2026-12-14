@@ -647,3 +647,22 @@ def test_a_pdf_marked_up_gets_its_marks_drawn_into_a_copy_beside_it(as_user):
     assert zoe.get(f"/api/attachments/{pdf['id']}/markup").status_code == 404
     assert zoe.get(f"/api/attachments/{pdf['id']}/pages/0").status_code == 404
     assert zoe.post(f"/api/attachments/{pdf['id']}/markup", data={'marks': json.dumps([box])}).status_code in (403, 404)
+
+
+def test_libreoffice_and_rtf_files_open_in_the_browser_too(as_user, monkeypatch):
+    import sqlite3
+    from app import db
+    monkeypatch.setenv('CONVERTER_URL', 'http://127.0.0.1:9')
+    ana = as_user('ana')
+    g = _ok(ana.post('/api/glycerol', json={'plasmid_name': 'pGFP', 'clone': '2'}), 201)['record']
+    odf = b'PK\x03\x04' + b'\x00' * 40
+    files = _ok(ana.post(f"/api/glycerol/{g['code']}/attachments", content_type='multipart/form-data',
+                         data={'file': [(io.BytesIO(odf + n.encode()), n) for n in
+                                        ('minutes.odt', 'plates.ods', 'talk.odp', 'letter.rtf')]}), 201)['attachments']
+    assert [(f['kind'], f['view']) for f in files] == [('word', True), ('excel', True), ('powerpoint', True), ('word', True)]
+    # One attached before its ending was known, kept as plain bytes, is known by its name and sent to the converter.
+    with sqlite3.connect(db.path()) as conn:
+        conn.execute("UPDATE attachments SET mime = 'application/octet-stream' WHERE id = ?", (files[0]['id'],))
+    old = next(a for a in _ok(ana.get(f"/api/glycerol/{g['code']}"))['record']['attachments'] if a['id'] == files[0]['id'])
+    assert (old['kind'], old['view']) == ('word', True)
+    assert ana.get(f"/api/attachments/{files[0]['id']}?view").status_code == 502

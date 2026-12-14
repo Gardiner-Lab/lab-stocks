@@ -48,7 +48,16 @@ for _ext, _type in (('.docx', 'application/vnd.openxmlformats-officedocument.wor
                     ('.pptx', 'application/vnd.openxmlformats-officedocument.presentationml.presentation'),
                     ('.xlsx', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet'),
                     ('.gb', 'chemical/x-genbank'), ('.dna', 'application/x-snapgene'),
-                    ('.fa', 'text/x-fasta'), ('.fasta', 'text/x-fasta'), ('.fna', 'text/x-fasta')):
+                    ('.fa', 'text/x-fasta'), ('.fasta', 'text/x-fasta'), ('.fna', 'text/x-fasta'),
+                    # OpenDocument (LibreOffice) and RTF, shown as a PDF as Word files are: Python's own
+                    # table only has them where the system lists them, and the tool's image does not.
+                    ('.odt', 'application/vnd.oasis.opendocument.text'),
+                    ('.ott', 'application/vnd.oasis.opendocument.text-template'),
+                    ('.ods', 'application/vnd.oasis.opendocument.spreadsheet'),
+                    ('.ots', 'application/vnd.oasis.opendocument.spreadsheet-template'),
+                    ('.odp', 'application/vnd.oasis.opendocument.presentation'),
+                    ('.otp', 'application/vnd.oasis.opendocument.presentation-template'),
+                    ('.rtf', 'application/rtf')):
     mimetypes.add_type(_type, _ext)
 
 
@@ -67,12 +76,18 @@ def _sniff(data: bytes, filename: str) -> str:
     return 'application/octet-stream' if guessed in INLINE_TYPES | PREVIEW_TYPES else guessed
 
 
-def kind(mime: str) -> str:
+def kind(mime: str, filename: str = '') -> str:
     if mime in INLINE_TYPES:
         return 'image'
     for name, marks in KINDS:
         if any(m in mime for m in marks):
             return name
+    # An office file attached before its ending was known (OpenDocument, RTF) was kept as plain bytes:
+    # known by its name now.
+    if mime == 'application/octet-stream' and filename:
+        named = kind(mimetypes.guess_type(filename.lower())[0] or mime)
+        if named in ('word', 'powerpoint', 'excel'):
+            return named
     return 'file'
 
 
@@ -82,9 +97,10 @@ def sent_as(mime: str) -> str:
 
 def _summary(row) -> dict:
     return {'id': row['id'], 'filename': row['filename'], 'mime': row['mime'], 'size': row['size'],
-            'kind': kind(row['mime']), 'image': row['mime'] in INLINE_TYPES,
+            'kind': kind(row['mime'], row['filename']), 'image': row['mime'] in INLINE_TYPES,
             'preview': row['mime'] in PREVIEW_TYPES, 'model': row['mime'].startswith('model/'),
-            'view': viewer.converted(kind(row['mime'])) or kind(row['mime']) in viewer.TEXT_KINDS,
+            'view': viewer.converted(kind(row['mime'], row['filename']))
+            or kind(row['mime'], row['filename']) in viewer.TEXT_KINDS,
             'caption': row['caption'], 'created_by': row['created_by'], 'created_at': row['created_at'],
             # Marked up from another PDF of the record: which.
             'source_id': row['source_id'] if 'source_id' in row.keys() else None}
@@ -136,7 +152,7 @@ def fetch(person: Person, att_id: str) -> Dict:
         _owner_any(conn, person, row)
     return {'data': bytes(row['data']), 'mime': row['mime'], 'filename': row['filename'],
             'inline': row['mime'] in INLINE_TYPES, 'preview': row['mime'] in PREVIEW_TYPES, 'sha256': row['sha256'],
-            'kind': kind(row['mime'])}
+            'kind': kind(row['mime'], row['filename'])}
 
 
 def _owner_any(conn, person: Person, row) -> None:
